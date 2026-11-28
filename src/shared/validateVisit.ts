@@ -1,5 +1,5 @@
 // Runtime check used before any visit is stored. Both repositories must call it.
-import type { BloodPressure, ConfirmedVisit, Glucose } from "./contracts";
+import type { BloodPressure, ConfirmedVisit, Glucose, GlucoseContext } from "./contracts";
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -20,31 +20,77 @@ function isDate(value: unknown): value is string {
   return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
 }
 
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function isTimestamp(value: string): boolean {
+  return /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) && Number.isFinite(Date.parse(value));
+}
+
+function isGlucoseContext(value: unknown): value is GlucoseContext {
+  return value === "fasting" || value === "random" || value === "after-food";
+}
+
+function isBloodPressure(value: unknown): value is BloodPressure {
+  if (!isObject(value)) return false;
+  const { systolic, diastolic } = value;
+  return (
+    typeof systolic === "number" &&
+    Number.isInteger(systolic) &&
+    systolic >= 40 &&
+    systolic <= 300 &&
+    typeof diastolic === "number" &&
+    Number.isInteger(diastolic) &&
+    diastolic >= 20 &&
+    diastolic <= 200 &&
+    systolic > diastolic
+  );
+}
+
 /** Returns a clean copy without unknown fields, or throws with the reason. */
 export function validateVisit(input: unknown): ConfirmedVisit {
   if (!isObject(input)) throw new Error("Visit must be an object");
   const { submissionId, patientId, visitDate, confirmedAt, bp, glucose } = input;
-  if (!isText(confirmedAt)) throw new Error("Visit is not confirmed");
-  if (!isText(submissionId)) throw new Error("submissionId is required");
+  if (!isText(confirmedAt) || !isTimestamp(confirmedAt)) throw new Error("Visit confirmation timestamp is invalid");
+  if (!isText(submissionId) || !isUuid(submissionId)) throw new Error("submissionId must be a UUID");
   if (!isText(patientId)) throw new Error("patientId is required");
   if (!isDate(visitDate)) throw new Error("visitDate must be a real date in yyyy-mm-dd format");
   if (bp === undefined && glucose === undefined) throw new Error("bp or glucose is required");
 
   let pressure: BloodPressure | undefined;
   if (bp !== undefined) {
-    if (!isObject(bp) || !isPositive(bp.systolic) || !isPositive(bp.diastolic)) {
-      throw new Error("bp needs positive numbers systolic and diastolic");
+    if (!isBloodPressure(bp)) {
+      throw new Error("bp must contain valid whole-number systolic and diastolic values");
     }
     pressure = { systolic: bp.systolic, diastolic: bp.diastolic };
   }
 
   let sugar: Glucose | undefined;
   if (glucose !== undefined) {
-    if (!isObject(glucose) || !isPositive(glucose.value) || glucose.unit !== "mg/dL") {
-      throw new Error('glucose needs a positive number value and unit "mg/dL"');
+    if (!isObject(glucose) || !isPositive(glucose.value) || glucose.value > 2000 || glucose.unit !== "mg/dL") {
+      throw new Error('glucose needs a value from 1 to 2000 and unit "mg/dL"');
     }
     sugar = { value: glucose.value, unit: "mg/dL" };
   }
 
-  return { submissionId, patientId, visitDate, confirmedAt, bp: pressure, glucose: sugar };
+  const glucoseContext = input.glucoseContext;
+  if (glucoseContext !== undefined && !isGlucoseContext(glucoseContext)) {
+    throw new Error("glucoseContext must be fasting, random, or after-food");
+  }
+  const followUpDate = input.followUpDate;
+  if (followUpDate !== undefined && (!isDate(followUpDate) || followUpDate < visitDate)) {
+    throw new Error("followUpDate must be a real date on or after the visit date");
+  }
+
+  return {
+    submissionId,
+    patientId,
+    visitDate,
+    confirmedAt,
+    ...(pressure ? { bp: pressure } : {}),
+    ...(sugar ? { glucose: sugar } : {}),
+    ...(glucoseContext ? { glucoseContext } : {}),
+    ...(followUpDate ? { followUpDate } : {}),
+  };
 }

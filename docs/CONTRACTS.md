@@ -9,20 +9,20 @@ has seen.
 | Developer | Area | Files |
 |---|---|---|
 | 1, voice | Speech, parsing, conversation, spoken replies | `src/voice/` |
-| 2, app and data | Screens, styles, Supabase repository, SQL | `src/components/`, `src/pages/`, `src/styles/`, `src/repository/` |
+| 2, app and data | Screens, styles, Supabase repository, SQL | `src/App.tsx`, `src/styles/`, `src/lib/`, `supabase/` |
 | 3, DevOps and QA | Setup, shared types, Docker, CI, tests, documents | the rest |
 
 ## Types
 
 | Type | Meaning |
 |---|---|
-| `Patient` | `id`, `name` (Kannada), `nameEn`, `age`, `village` |
+| `Patient` | `id`, display name, `nameEn`, optional `age`, `village` |
 | `VisitDraft` | A visit being dictated; fields fill up over several turns |
 | `ConfirmedVisit` | A draft the worker confirmed; has `confirmedAt` |
 | `Visit` | A stored visit; adds `id` and `savedAt` |
 | `ConversationSession` | Voice status, language, current draft, patient confirmation |
 | `TurnResult` | Next session, spoken reply, and the visit to save once confirmed |
-| `VisitRepository` | Patient lookup, visit save and visit history |
+| `VisitRepository` | Patient listing/lookup, visit save, visit listing and retrieval |
 
 ## Rules
 
@@ -45,19 +45,27 @@ has seen.
 - Saving the same `submissionId` again returns the stored visit. In Supabase, give
   `submission_id` a unique constraint.
 - `listVisits` returns the newest `visitDate` first, then the newest `savedAt`.
-- Return the Supabase repository from `src/repository/index.ts` when both settings exist.
+- The app selects Supabase when settings are present; errors are surfaced and never
+  silently switch to IndexedDB. Local mode is an explicit user choice after a failure.
 - Keep Row Level Security on. Use only the publishable key in the app.
 
 ## Demo storage
 
-Without Supabase settings the app uses `createDemoRepository`: fictional patients from
-`src/data/patients.json`, visits in the browser database IndexedDB (`voxseva-demo`).
-Clearing site data deletes them. The page labels this as demo mode.
+Without either Supabase setting, the app uses `LocalVisitRepository`: fictional patients
+from `src/data/patients.json`, visits in IndexedDB (`voxseva-demo`). Clearing site data
+deletes local records. The page labels this as **Local Demo Mode**.
+
+## Supabase
+
+`supabase/migrations/20261128000000_voxseva_visits.sql` creates the patient and visit
+tables, checks, duplicate-submission constraint, grants, and row-level policies.
+`supabase/seed.sql` inserts the three fictional patient rows. Enable Anonymous Sign-Ins
+in the Supabase Auth provider settings before using connected mode.
 
 ## Settings
 
 | Variable | Needed | Meaning |
 |---|---|---|
 | `VITE_SUPABASE_URL` | No | Supabase project URL |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | No | Public key; a secret key stops the build |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | No | Browser-safe public key; never use a secret/service-role key |
 | `PORT` | No | Host port for Docker Compose, default `3000` |

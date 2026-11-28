@@ -1,0 +1,107 @@
+import { createClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
+import { createSupabaseVisitRepository } from "../../src/lib/data/supabaseRepository";
+import type { Database } from "../../src/lib/supabase/client";
+import type { ConfirmedVisit } from "../../src/shared/contracts";
+
+const userId = "2f7b9b84-9d26-4213-a13a-9321d407a211";
+const submissionId = "e6679ddf-b01b-4ee3-8ef1-0f377a77c712";
+const patientRow = { id: "P102", name: "Lakshmi", village: "Byrasandra" };
+let savedInsert: Record<string, unknown> | undefined;
+let savedRow: Record<string, unknown> | undefined;
+
+function response(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function createMockRepository() {
+  savedInsert = undefined;
+  savedRow = undefined;
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const requestUrl = input instanceof Request ? input.url : input.toString();
+    const url = new URL(requestUrl);
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+
+    if (url.pathname.endsWith("/auth/v1/signup")) {
+      return response({
+        access_token: "mock-access-token",
+        token_type: "bearer",
+        expires_in: 3600,
+        refresh_token: "mock-refresh-token",
+        user: {
+          id: userId,
+          aud: "authenticated",
+          role: "authenticated",
+          app_metadata: { provider: "anonymous", providers: ["anonymous"] },
+          user_metadata: {},
+          created_at: "2026-11-28T00:00:00.000Z",
+          is_anonymous: true,
+        },
+      });
+    }
+
+    if (url.pathname.endsWith("/rest/v1/patients")) return response([patientRow]);
+
+    if (url.pathname.endsWith("/rest/v1/visits") && method === "POST") {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown> | Record<string, unknown>[];
+      savedInsert = Array.isArray(body) ? body[0] : body;
+      if (savedRow) return response({ code: "23505", message: "duplicate submission" }, 409);
+      savedRow = {
+        id: "c30d92c8-b7cd-4627-b104-eaa8ed6c8c0c",
+        ...savedInsert,
+        created_at: "2026-11-28T10:00:00.000Z",
+      };
+      return response(savedRow);
+    }
+
+    if (url.pathname.endsWith("/rest/v1/visits")) {
+      return response(url.searchParams.has("client_submission_id") ? savedRow ?? null : []);
+    }
+    return response({ message: `Unexpected request ${method} ${url.pathname}` }, 404);
+  });
+
+  const client = createClient<Database>("https://example.supabase.co", "test-publishable-key", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: fetchMock },
+  });
+  return { repository: createSupabaseVisitRepository(client), fetchMock };
+}
+
+describe("Supabase visit repository", () => {
+  it("anonymous-signs in once for parallel reads and assigns the authenticated owner on save", async () => {
+    const { repository, fetchMock } = createMockRepository();
+    const [patients, visits] = await Promise.all([repository.listPatients(), repository.listVisits()]);
+
+    expect(patients).toEqual([{ id: "P102", name: "Lakshmi", nameEn: "Lakshmi", village: "Byrasandra" }]);
+    expect(visits).toEqual([]);
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("/auth/v1/signup"))).toHaveLength(1);
+
+    const visit: ConfirmedVisit = {
+      submissionId,
+      patientId: "P102",
+      visitDate: "2026-11-28",
+      bp: { systolic: 120, diastolic: 80 },
+      glucose: { value: 110, unit: "mg/dL" },
+      glucoseContext: "fasting",
+      followUpDate: "2026-12-04",
+      confirmedAt: "2026-11-28T10:00:00.000Z",
+    };
+    const saved = await repository.saveVisit(visit);
+
+    expect(saved).toMatchObject(visit);
+    expect(savedInsert).toMatchObject({
+      owner_id: userId,
+      client_submission_id: submissionId,
+      patient_id: "P102",
+      bp_systolic: 120,
+      bp_diastolic: 80,
+      glucose_value: 110,
+      glucose_context: "fasting",
+      follow_up_date: "2026-12-04",
+    });
+    expect(await repository.saveVisit(visit)).toEqual(saved);
+  });
+});

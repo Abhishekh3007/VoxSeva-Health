@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:coverage
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Assert there is no .env file
+        run: test ! -e .env
+      - name: Start the app without any keys
+        run: docker compose up --build -d --wait --wait-timeout 120
+      - name: Check the app is served on port 3000
+        run: |
+          curl -fsS http://localhost:3000/ | grep 'id="root"'
+          curl -fsS http://localhost:3000/some/client/route | grep 'id="root"'
+          curl -fsS http://localhost:3000/manifest.webmanifest | jq -e '.name == "VoxSeva Health"'
+          bundle=$(curl -fsS http://localhost:3000/ | grep -oE '/assets/[^"]+\.js' | head -n 1)
+          curl -fsS "http://localhost:3000$bundle" | grep -F 'Demo mode' > /dev/null
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

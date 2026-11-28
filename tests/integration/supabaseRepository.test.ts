@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSupabaseVisitRepository } from "../../src/lib/data/supabaseRepository";
 import type { Database } from "../../src/lib/supabase/client";
 import type { ConfirmedVisit } from "../../src/shared/contracts";
@@ -9,6 +9,10 @@ const submissionId = "e6679ddf-b01b-4ee3-8ef1-0f377a77c712";
 const patientRow = { id: "P102", name: "Lakshmi", village: "Byrasandra" };
 let savedInsert: Record<string, unknown> | undefined;
 let savedRow: Record<string, unknown> | undefined;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function response(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -20,6 +24,12 @@ function response(body: unknown, status = 200): Response {
 function createMockRepository() {
   savedInsert = undefined;
   savedRow = undefined;
+  vi.stubGlobal("WebSocket", class TestWebSocket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSING = 2;
+    static CLOSED = 3;
+  });
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const requestUrl = input instanceof Request ? input.url : input.toString();
     const url = new URL(requestUrl);

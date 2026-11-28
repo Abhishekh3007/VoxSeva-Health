@@ -41,7 +41,7 @@ jobs:
           curl -fsS http://localhost:3000/some/client/route | grep 'id="root"'
           curl -fsS http://localhost:3000/manifest.webmanifest | jq -e '.name == "VoxSeva Health"'
           bundle=$(curl -fsS http://localhost:3000/ | grep -oE '/assets/[^"]+\.js' | head -n 1)
-          curl -fsS "http://localhost:3000$bundle" | grep -F 'Demo mode' > /dev/null
+          curl -fsS "http://localhost:3000$bundle" | grep -F 'Local Demo Mode' > /dev/null
       - name: Show logs on failure
         if: failure()
         run: docker compose logs

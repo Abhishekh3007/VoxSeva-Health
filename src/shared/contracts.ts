@@ -3,11 +3,13 @@
 
 export interface Patient {
   id: string;
-  name: string; // Kannada script
-  nameEn: string; // Latin transliteration
-  age: number;
+  name: string;
+  nameEn: string;
+  age?: number;
   village: string;
 }
+
+export type GlucoseContext = "fasting" | "random" | "after-food";
 
 export interface BloodPressure {
   systolic: number;
@@ -27,6 +29,8 @@ export interface VisitDraft {
   visitDate?: string; // yyyy-mm-dd
   bp?: BloodPressure;
   glucose?: Glucose;
+  glucoseContext?: GlucoseContext;
+  followUpDate?: string;
 }
 
 /** A draft the health worker reviewed and confirmed. Only this can be saved. */
@@ -79,6 +83,7 @@ export type StorageMode = "demo" | "supabase";
 
 export interface VisitRepository {
   readonly mode: StorageMode;
+  listPatients(): Promise<Patient[]>;
   /** Case-insensitive partial match on name or nameEn. An empty query returns everyone. */
   searchPatients(query: string): Promise<Patient[]>;
   getPatient(id: string): Promise<Patient | null>;
@@ -88,5 +93,6 @@ export interface VisitRepository {
    */
   saveVisit(visit: ConfirmedVisit): Promise<Visit>;
   /** Newest visitDate first, then newest savedAt. */
-  listVisits(patientId: string): Promise<Visit[]>;
+  listVisits(patientId?: string): Promise<Visit[]>;
+  getVisit(id: string): Promise<Visit | null>;
 }

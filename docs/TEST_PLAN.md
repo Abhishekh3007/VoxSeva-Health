@@ -1,46 +1,44 @@
 # Test plan
 
-Run `npm run typecheck && npm test`.
+Run the app tests and the voice-engine tests:
+
+```sh
+npm run typecheck
+npm test
+npm exec vitest -- run --config src/voice/vitest.config.ts
+```
 
 ## Required tests
 
 | # | Area | Status | Where | Owner of the feature |
 |---|---|---|---|---|
-| 1 | Application startup | Automated | `tests/integration/app.test.tsx`, CI `docker` job | 3 |
-| 2 | Patient lookup | Automated (demo storage) | `tests/integration/storage.test.ts` | 2 |
-| 3 | English visit dictation | Not built | `tests/pending.test.ts`; parser cases skipped | 1 |
-| 4 | Mixed Kannada-English parsing | Skipped until the parser exists | `tests/unit/parser.test.ts` | 1 |
-| 5 | Patient confirmation | Not built | `tests/pending.test.ts` | 1 |
-| 6 | Missing measurement clarification | Not built | `tests/pending.test.ts` | 1 |
-| 7 | Measurement correction | Not built | `tests/pending.test.ts` | 1 |
-| 8 | Confirmed visit saving | Automated (demo storage) | `tests/integration/storage.test.ts` | 2 |
-| 9 | Unconfirmed visit rejection | Automated (demo storage) | `tests/integration/storage.test.ts` | 2 |
-| 10 | Duplicate submission protection | Automated (demo storage) | `tests/integration/storage.test.ts` | 2 |
-| 11 | IndexedDB persistence after refresh | Automated with a simulated IndexedDB | `tests/integration/storage.test.ts` | 3 |
-| 12 | Supabase repository with a mocked SDK | Not built | `tests/pending.test.ts` | 2 |
-| 13 | Microphone permission failure | Not built | `tests/pending.test.ts` | 1 |
-| 14 | Unsupported browser | Not built | `tests/pending.test.ts` | 1 |
+| 1 | Application startup and complete typed workflow | Automated | `tests/integration/app.test.tsx` | 2 |
+| 2 | Patient lookup and fictional P102 profile | Automated | `tests/integration/storage.test.ts` | 2 |
+| 3 | English/Kannada parsing and visit dictation | Automated | `src/voice/voice.test.ts` | 1 |
+| 4 | Patient confirmation, clarification, and correction | Automated | `src/voice/voice.test.ts` | 1 |
+| 5 | Confirmed visit save and validation | Automated | `tests/integration/storage.test.ts` | 2 |
+| 6 | Duplicate submission protection | Automated | `tests/integration/storage.test.ts` | 2 |
+| 7 | IndexedDB persistence and visit retrieval | Automated with simulated IndexedDB | `tests/integration/storage.test.ts` | 2 |
+| 8 | Password validation, email registration, and Google OAuth request | Automated with mocked SDK | `tests/integration/authScreen.test.tsx` | 2 |
+| 9 | Authenticated Supabase owner-scoped insert; anonymous-session rejection | Automated with mocked SDK transport | `tests/integration/supabaseRepository.test.ts` | 2 |
+| 10 | Microphone permissions, unsupported browser, audio coordination | Automated adapter tests | `src/voice/voice.test.ts` | 1 |
 
-A real-browser test of the microphone path is also pending.
+A real-browser microphone check and tests against an actual Supabase project remain
+manual environment checks; mocks do not establish provider or RLS behavior.
 
-## Gated tests
+## Supabase checks
 
-Real parser cases are skipped while `PARSER_READY` is `false` in
-`tests/unit/parser.test.ts`. Set it to `true` with the parser.
+- [ ] Apply both Supabase migrations in timestamp order in a test project
+- [ ] Run `supabase/seed.sql` and confirm the three fictional profiles
+- [ ] Enable Email and Google providers; configure OAuth and app redirect URLs
+- [ ] Verify email confirmation and Google OAuth callback in the test project
+- [ ] Verify two worker accounts cannot see each other's visits
+- [ ] Verify visit insert and read under RLS
+- [ ] Verify the same owner/submission pair is stored once
 
-## Supabase checks (with Developer 2, none done yet)
+## Manual checks
 
-- [ ] SQL migration runs
-- [ ] Fictional patients are seeded
-- [ ] Anonymous sign-in works
-- [ ] Row Level Security rules are correct
-- [ ] Two anonymous accounts cannot see each other's data
-- [ ] Insert and read work
-- [ ] A repeated submission is stored once
-
-## Manual checks (none done yet)
-
-On Chrome desktop and on Android (see the README):
+On Chrome desktop and Android (see the README):
 
 - [ ] The patient list loads and Kannada text displays correctly
 - [ ] A visit survives a page refresh

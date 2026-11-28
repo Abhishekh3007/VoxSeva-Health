@@ -1,13 +1,54 @@
-// Voice-only types (Developer 1). Types shared across the app are in src/shared/contracts.ts.
-import type { BloodPressure, Glucose } from "../shared/contracts";
+// Extensions owned by the voice module; shared contracts remain the source of truth.
+import type { BloodPressure, Glucose, ConversationSession, TurnResult, ConfirmedVisit, Patient } from "../shared/contracts";
 
-export type Intent = "record_visit" | "confirm" | "cancel" | "unknown";
+export type RecognitionLocale = "kn-IN" | "hi-IN" | "en-IN";
+export type Intent = "start_visit" | "patient_name" | "yes" | "no" | "record_visit" |
+  "correct_value" | "save_visit" | "cancel" | "retry" | "unknown";
+export type GlucoseContext = "fasting" | "random" | "after-food";
+export type Field = "bp" | "glucose" | "glucoseContext" | "followUpDate" | "visitDate";
+export type Stage = "IDLE" | "PATIENT_SELECTION" | "PATIENT_CONFIRMATION" |
+  "VISIT_CAPTURE" | "CLARIFICATION" | "REVIEW" | "SAVE_REQUESTED";
 
 export interface ParsedUtterance {
   intent: Intent;
   raw: string;
+  normalized: string;
   patientName?: string;
-  date?: string; // yyyy-mm-dd
+  date?: string;
   bp?: BloodPressure;
   glucose?: Glucose;
+  glucoseContext?: GlucoseContext;
+  followUp?: string;
+  issues: Partial<Record<Field, string>>;
+  mentioned: Field[];
+  observations?: string;
+}
+
+export interface VoiceState {
+  stage: Stage;
+  candidates: string[];
+  glucoseContext?: GlucoseContext;
+  followUpDate?: string;
+  followUpLabel?: string;
+  followUpConfirmed: boolean;
+  reviewConfirmed: boolean;
+  confirmedAt?: string;
+  confirmedSnapshot?: string;
+  issues: Partial<Record<Field, string>>;
+  awaiting?: Field | "followUpConfirmation";
+  failedAttempts: number;
+  observations: string[];
+}
+
+export interface VoiceSession extends ConversationSession { voice: VoiceState }
+export interface SaveAction {
+  type: "SAVE_VISIT";
+  visit: ConfirmedVisit;
+  // Persistence of metadata requires a team-approved shared contract/schema change.
+  metadata: { glucoseContext: GlucoseContext; followUpDate: string; observations: string[] };
+}
+export interface VoiceTurnResult extends TurnResult {
+  session: VoiceSession;
+  action?: SaveAction;
+  candidates?: Patient[];
 }

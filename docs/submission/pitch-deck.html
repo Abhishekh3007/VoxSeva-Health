@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>VoxSeva Health — Pitch Deck</title>
+<style>
+  @page { size: 1280px 720px; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Noto Sans", "Segoe UI", Arial, sans-serif; color: #12302a; }
+  section { width: 1280px; height: 720px; padding: 56px 72px; position: relative; page-break-after: always; background: #fbfaf5; overflow: hidden; }
+  section.cover { background: #0f5c4d; color: #fff; display: flex; flex-direction: column; justify-content: center; }
+  h1 { font-size: 68px; line-height: 1.1; }
+  h2 { font-size: 40px; color: #0f5c4d; margin-bottom: 8px; }
+  .lead { font-size: 22px; line-height: 1.5; margin-bottom: 24px; max-width: 1000px; }
+  h2 + .two, h2 + table, h2 + ol { margin-top: 18px; }
+  .cover .lead { font-size: 28px; margin-top: 20px; }
+  ul, ol { padding-left: 24px; font-size: 21px; line-height: 1.55; }
+  li { margin-bottom: 6px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+  .card { background: #fff; border: 1px solid #d8e3df; border-radius: 14px; padding: 20px 24px; }
+  .card h3 { font-size: 22px; margin-bottom: 10px; color: #0f5c4d; }
+  .card p, .card li { font-size: 19px; line-height: 1.5; }
+  .big { font-size: 52px; font-weight: 700; color: #0f5c4d; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 18px; }
+  th, td { text-align: left; padding: 8px 16px; border: 1px solid #d8e3df; vertical-align: top; }
+  th { background: #e5efeb; }
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .steps .card b { display: block; font-size: 17px; color: #8a5a00; margin-bottom: 6px; }
+  .say { margin-top: 22px; font-size: 21px; background: #e5efeb; border-radius: 12px; padding: 16px 22px; line-height: 1.6; }
+  .source { position: absolute; left: 72px; right: 120px; bottom: 22px; font-size: 13px; color: #5a6f69; }
+  .page { position: absolute; right: 40px; bottom: 22px; font-size: 14px; color: #5a6f69; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <h1>VoxSeva Health</h1>
+  <p class="lead">Speak a patient visit in Kannada or English, check it, then save it.</p>
+  <p class="lead">Scaler × Wispr Hackathon · <span>vox-seva-health.vercel.app</span></p>
+  <p class="lead" style="font-size:20px">Prototype with fictional data. Not for clinical use.</p>
+</section>
+
+<section>
+  <h2>1. Problem and solution</h2>
+  <p class="lead">Community health workers record blood pressure, blood sugar and follow-up dates during home visits. Typing on a phone while talking to a patient is slow and easy to get wrong.</p>
+  <div class="two">
+    <div class="card"><h3>Problem</h3><ul>
+      <li>Hands and attention are on the patient, not a form</li>
+      <li>Workers speak Kannada mixed with English medical words</li>
+      <li>A wrong number can go unnoticed</li>
+    </ul></div>
+    <div class="card"><h3>VoxSeva</h3><ul>
+      <li>The worker speaks; the app picks out the values</li>
+      <li>It asks when something is missing or unclear</li>
+      <li>It reads the visit back and saves only after confirmation</li>
+    </ul></div>
+  </div>
+  <div class="source">These problem statements are our working assumptions. We have not yet interviewed health workers; the pilot is designed to test them.</div><div class="page">2</div>
+</section>
+
+<section>
+  <h2>2. Target users and market size</h2>
+  <div class="two" style="margin-bottom:24px">
+    <div class="card"><div class="big">10.4 lakh+</div><p>ASHA workers (community health volunteers) in India, as of 31 December 2025</p></div>
+    <div class="card"><div class="big">≈ 41,000</div><p>ASHA workers in Karnataka, our first market because the app speaks Kannada</p></div>
+  </div>
+  <table>
+    <tr><th>Level</th><th>Estimate</th></tr>
+    <tr><td>Total: ASHA workers in India</td><td>About 1,040,000 possible users</td></tr>
+    <tr><td>First reachable: Karnataka</td><td>About 41,000 possible users</td></tr>
+    <tr><td>First pilot (planned)</td><td>10 to 20 workers in one area</td></tr>
+    <tr><td>Why these readings matter</td><td>In 2021 an estimated 101 million people in India had diabetes and 315 million had hypertension</td></tr>
+  </table>
+  <div class="source">Sources: PIB release 2312619 (pib.gov.in/PressReleasePage.aspx?PRID=2312619) · NHSRC ASHA state table (nhsrcindia.org/asha-map-table) · ICMR-INDIAB-17, Lancet Diabetes &amp; Endocrinology, 2023.</div><div class="page">3</div>
+</section>
+
+<section>
+  <h2>3. The voice workflow</h2>
+  <p class="lead">Each step is spoken or typed. Nothing is saved before step 7.</p>
+  <div class="steps">
+    <div class="card"><b>STEP 1</b><p>Start the visit</p></div>
+    <div class="card"><b>STEP 2</b><p>Say the patient's name</p></div>
+    <div class="card"><b>STEP 3</b><p>Confirm the patient</p></div>
+    <div class="card"><b>STEP 4</b><p>Say BP, sugar, test type and follow-up date</p></div>
+    <div class="card"><b>STEP 5</b><p>Answer questions about anything missing; correct mistakes</p></div>
+    <div class="card"><b>STEP 6</b><p>Hear the summary and confirm it</p></div>
+    <div class="card"><b>STEP 7</b><p>Say “Save visit”</p></div>
+    <div class="card"><b>STEP 8</b><p>See the saved record</p></div>
+  </div>
+  <div class="say">“BP 130 by 85, sugar 110 fasting, follow up Monday” → “Change sugar to 115” → “Yes” → “Save visit”<br /><span lang="kn">“ಬಿಪಿ 130 ಮೇಲೆ 85, ಸಕ್ಕರೆ 110 ಊಟದ ನಂತರ”</span></div>
+  <div class="page">4</div>
+</section>
+
+<section>
+  <h2>4. Technology and external dependencies</h2>
+  <table>
+    <tr><th>Part</th><th>What we use</th><th>Depends on</th></tr>
+    <tr><td>App</td><td>React, TypeScript, Vite; installable web app</td><td>A modern browser</td></tr>
+    <tr><td>Speech to text</td><td>Browser speech recognition, Kannada and English</td><td>Browser support; Chrome may send audio to an online service</td></tr>
+    <tr><td>Understanding</td><td>Our own rule-based parser (no AI model, no API key)</td><td>Supported phrasings</td></tr>
+    <tr><td>Spoken replies</td><td>Browser speech synthesis; text if no voice exists</td><td>Voices installed on the device</td></tr>
+    <tr><td>Connected storage</td><td><b>Supabase</b>: accounts, database, per-worker access rules</td><td>Supabase service and internet</td></tr>
+    <tr><td>No-key demo</td><td><b>IndexedDB</b> storage inside the browser</td><td>Nothing external for storage</td></tr>
+    <tr><td>Delivery</td><td>Docker with Nginx; live copy on Vercel</td><td>Docker or Vercel</td></tr>
+  </table>
+  <div class="source">Speech recognition behaviour: MDN, “Using the Web Speech API” (developer.mozilla.org).</div><div class="page">5</div>
+</section>
+
+<section>
+  <h2>5. Cost and service-failure plan</h2>
+  <p class="lead">The prototype runs on free tiers and uses no paid AI service. Free limits change what we can promise.</p>
+  <table>
+    <tr><th>If this happens</th><th>What the app or team does</th><th>Status</th></tr>
+    <tr><td>No microphone permission or unsupported browser</td><td>Clear message; the worker types the same words</td><td>Built, tested</td></tr>
+    <tr><td>Speech service unreachable</td><td>Message about the internet; typing stays available</td><td>Built, tested</td></tr>
+    <tr><td>Save fails</td><td>Retry the same confirmed visit; it is stored once</td><td>Built</td></tr>
+    <tr><td>No Supabase account or keys</td><td>Local demo mode, clearly labelled</td><td>Built, tested</td></tr>
+    <tr><td>Free limits: 500 MB, 50,000 monthly users, idle pause</td><td>Move to a paid plan before real use</td><td>Planned</td></tr>
+    <tr><td>Sign-up email limit reached</td><td>Own email service, or demo mode meanwhile</td><td>Open issue</td></tr>
+    <tr><td>No internet during a connected visit</td><td>Offline queue that syncs later</td><td>Not built</td></tr>
+  </table>
+  <div class="source">Supabase free plan limits: supabase.com/pricing, checked 28 November 2026. The Vercel Hobby plan is for non-commercial use.</div><div class="page">6</div>
+</section>
+
+<section>
+  <h2>6. Initial launch strategy</h2>
+  <ol>
+    <li><b>Interview first.</b> Talk with 5 to 10 health workers and a supervisor about how visits are recorded today.</li>
+    <li><b>One partner.</b> Work with one primary health centre or health organisation in Karnataka.</li>
+    <li><b>Practice with fictional data.</b> Short training in Kannada; workers try the app beside their current method.</li>
+    <li><b>Fix what they report.</b> Add the phrasings and corrections they actually use.</li>
+    <li><b>Review before real data.</b> Consent, privacy, security and clinical review, with the partner's approval.</li>
+    <li><b>Expand</b> only if the pilot measures improve.</li>
+  </ol>
+  <p class="lead" style="margin-top:28px">No partner has been approached yet.</p>
+  <div class="page">7</div>
+</section>
+
+<section>
+  <h2>7. Pilot impact measurements</h2>
+  <p class="lead">Compare each worker's current method with VoxSeva over four weeks. These are targets to test, not results.</p>
+  <table>
+    <tr><th>Measure</th><th>How we measure it</th><th>Target</th></tr>
+    <tr><td>Time to record a visit</td><td>Timed from start to saved</td><td>30% less than today</td></tr>
+    <tr><td>Values correct on first try</td><td>Spoken value against saved draft</td><td>90% or more</td></tr>
+    <tr><td>Errors left after review</td><td>Sample checked by a supervisor</td><td>Under 1%</td></tr>
+    <tr><td>Visits finished by voice</td><td>Visits with no typed correction</td><td>70% or more</td></tr>
+    <tr><td>Workers who keep using it</td><td>Weekly active users in week 4</td><td>70% or more</td></tr>
+    <tr><td>Follow-ups on time</td><td>Follow-up dates met</td><td>Better than baseline</td></tr>
+  </table>
+  <div class="page">8</div>
+</section>
+
+<section>
+  <h2>8. Risks and roadmap</h2>
+  <div class="two">
+    <div class="card"><h3>Risks</h3><ul>
+      <li>Misheard numbers: read-back and confirmation</li>
+      <li>Limited phrasings in Kannada and mixed speech</li>
+      <li>Health data privacy, including the browser speech service</li>
+      <li>Weak or no internet in the field</li>
+      <li>Not assessed for clinical or legal use</li>
+    </ul></div>
+    <div class="card"><h3>Roadmap</h3><ul>
+      <li><b>Now:</b> prototype, demo mode, accounts, automated tests</li>
+      <li><b>Next:</b> real-phone testing, more phrasings, clinical value limits</li>
+      <li><b>Then:</b> offline queue, on-device speech where supported</li>
+      <li><b>Pilot:</b> partner, consent, security review</li>
+      <li><b>Later:</b> more Indian languages, supervisor view</li>
+    </ul></div>
+  </div>
+  <div class="page">9</div>
+</section>
+
+</body>
+</html>

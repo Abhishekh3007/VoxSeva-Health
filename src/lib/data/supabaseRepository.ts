@@ -37,8 +37,6 @@ function toPatient(row: { id: string; name: string; village: string }): Patient 
 }
 
 export function createSupabaseVisitRepository(client: SupabaseClient<Database> | null): VisitRepository {
-  let signingIn: Promise<string> | null = null;
-
   async function requireUser(): Promise<string> {
     if (!client) {
       throw new Error(
@@ -47,24 +45,11 @@ export function createSupabaseVisitRepository(client: SupabaseClient<Database> |
     }
     const { data: sessionData, error: sessionError } = await client.auth.getSession();
     if (sessionError) throw new Error(`Could not check Supabase authentication: ${sessionError.message}`);
-    if (sessionData.session) return sessionData.session.user.id;
-
-    if (!signingIn) {
-      signingIn = client.auth.signInAnonymously().then(({ data, error }) => {
-        if (error) {
-          throw new Error(
-            `Anonymous Supabase sign-in failed: ${error.message}. Enable Anonymous Sign-Ins in the Supabase project's Auth settings.`,
-          );
-        }
-        if (!data.user) throw new Error("Supabase anonymous sign-in completed without an authenticated user.");
-        return data.user.id;
-      });
+    const user = sessionData.session?.user;
+    if (!user || user.is_anonymous) {
+      throw new Error("Sign in with your Asha worker account to access Supabase visits.");
     }
-    try {
-      return await signingIn;
-    } finally {
-      signingIn = null;
-    }
+    return user.id;
   }
 
   async function listPatients(): Promise<Patient[]> {

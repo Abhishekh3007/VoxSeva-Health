@@ -257,3 +257,135 @@ h1, h2, p { margin-top: 0; }
   .recent-result { display: none; }
   .review-patient h2 { font-size: 14px; }
 }
+
+.auth-page { min-height: 100vh; padding: 28px 18px 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 5%, #e8f4eb, #f5f8f6 48%); }
+.auth-brand { width: min(100%, 430px); margin: 0 0 17px; display: flex; align-items: center; gap: 10px; }
+.auth-brand strong, .auth-brand small { display: block; }
+.auth-brand strong { font: 800 16px "Manrope", sans-serif; color: var(--green-900); }
+.auth-brand small { color: var(--muted); font-size: 10px; }
+.auth-card { width: min(100%, 430px); padding: 32px; border: 1px solid #e6eee8; border-radius: 20px; background: #fff; box-shadow: var(--shadow); }
+.auth-mark { width: 42px; height: 42px; margin-bottom: 17px; display: grid; place-items: center; border-radius: 13px; color: #438565; background: #e7f4e9; font-size: 20px; }
+.auth-card h1 { margin: 8px 0 7px; color: var(--green-900); font: 800 25px "Manrope", sans-serif; letter-spacing: -.7px; }
+.auth-intro { margin: 0 0 19px; color: #75847c; font-size: 12px; line-height: 1.6; }
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 15px; border-radius: 10px; background: #f3f7f4; }
+.auth-tab { min-height: 38px; border: 0; border-radius: 8px; color: #77877e; background: transparent; font-size: 11px; font-weight: 700; }
+.auth-tab-active { color: #285d43; background: #fff; box-shadow: 0 1px 5px rgba(34, 72, 49, .1); }
+.google-button { width: 100%; min-height: 45px; display: flex; justify-content: center; align-items: center; gap: 10px; border: 1px solid #dfe7e1; border-radius: 9px; color: #34473d; background: #fff; font-size: 12px; font-weight: 700; }
+.google-button:hover { background: #f9fbf9; }
+.google-button:disabled { opacity: .6; cursor: wait; }
+.google-g { color: #4285f4; font: 800 17px Arial, sans-serif; }
+.auth-divider { margin: 16px 0; display: flex; align-items: center; gap: 10px; color: #9aa59f; font-size: 9px; }
+.auth-divider:before, .auth-divider:after { content: ""; height: 1px; flex: 1; background: #e9eeea; }
+.auth-form { display: grid; gap: 8px; }
+.auth-form label { margin-top: 3px; color: #52665a; font-size: 10px; font-weight: 700; }
+.auth-form input { width: 100%; min-height: 43px; padding: 0 12px; border: 1px solid #dfe8e2; border-radius: 9px; color: #2f4539; background: #fff; font-size: 12px; }
+.auth-form input::placeholder { color: #a4aea8; }
+.auth-submit { width: 100%; margin-top: 8px; }
+.auth-submit:disabled { cursor: not-allowed; }
+.auth-message { padding: 10px 11px; margin: 5px 0 0; border-radius: 8px; font-size: 10px; line-height: 1.55; overflow-wrap: anywhere; }
+.auth-error { color: #80504b; background: #fff4f2; border: 1px solid #f1d8d5; }
+.auth-status { color: #315e42; background: #eff8f0; border: 1px solid #dceede; }
+.local-demo-link { width: 100%; margin-top: 12px; padding: 10px; border: 0; color: #477958; background: transparent; font-size: 11px; font-weight: 700; }
+.local-demo-link:hover { text-decoration: underline; }
+.auth-privacy { margin: 13px 0 0; color: #97a29b; font-size: 9px; line-height: 1.5; text-align: center; }
+.auth-footer { margin-top: 16px; color: #9aa59e; font-size: 9px; text-align: center; }
+
+.topbar-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.account-email { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #76877d; font-size: 9px; }
+.signout-button { border: 0; padding: 8px 0; color: #668072; background: transparent; font-size: 10px; white-space: nowrap; }
+.signout-button:hover { color: #285d43; text-decoration: underline; }
+.chat-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 5px; }
+.chat-page-heading h1 { margin: 5px 0 0; color: var(--green-900); font: 800 clamp(22px, 3vw, 29px)/1.2 "Manrope", sans-serif; letter-spacing: -.8px; }
+.chat-language { display: grid; gap: 5px; color: #788780; font-size: 9px; }
+.chat-language select { min-width: 145px; min-height: 36px; padding: 0 25px 0 10px; border: 1px solid #dfe8e2; border-radius: 8px; color: #344a40; background: #fff; font-size: 11px; }
+.content-wrap > .privacy-note { margin: 7px 0 17px; justify-content: flex-start; }
+.chat-workspace { width: min(100%, 790px); min-height: 420px; margin: 0 auto; padding: 22px 26px 15px; border: 1px solid #e6ece8; border-radius: 19px; background: #fff; box-shadow: var(--shadow); }
+.chat-workspace-header { display: flex; align-items: center; gap: 11px; padding-bottom: 15px; border-bottom: 1px solid #edf1ee; }
+.assistant-avatar { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border-radius: 12px; color: #41805c; background: #e9f5eb; font-size: 17px; }
+.chat-workspace-header > div:nth-child(2) { min-width: 0; flex: 1; }
+.chat-workspace-header h2 { margin: 3px 0 2px; color: #2c4738; font: 750 14px "Manrope", sans-serif; }
+.chat-workspace-header p { margin: 0; color: #87948c; font-size: 9px; }
+.assistant-status { display: flex; align-items: center; gap: 6px; color: #809087; font-size: 9px; white-space: nowrap; }
+.assistant-status i { width: 7px; height: 7px; border-radius: 50%; background: #a8b5ad; }
+.assistant-status-live i { background: #55a271; box-shadow: 0 0 0 4px #eaf5ec; animation: pulse-ring 1.5s ease-out infinite; }
+.chat-conversation { min-height: 80px; padding: 16px 0 8px; display: flex; flex-direction: column; gap: 9px; }
+.chat-message { max-width: 88%; display: flex; align-items: flex-start; gap: 8px; }
+.chat-message p { margin: 0; padding: 10px 12px; border-radius: 4px 12px 12px 12px; color: #4b6255; background: #f1f8f2; font-size: 11px; line-height: 1.6; }
+.chat-message-icon { margin-top: 8px; color: #59966c; font-size: 12px; }
+.worker-message { align-self: flex-end; justify-content: flex-end; }
+.worker-message p { border-radius: 12px 4px 12px 12px; color: #fff; background: #548b6b; }
+.chat-start { min-height: 282px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 13px 10px 20px; border-radius: 13px; background: #f4f8f5; text-align: center; }
+.chat-start .voice-orb-wrap { margin-bottom: 10px; }
+.chat-start h3, .chat-stage > h3 { margin: 4px 0 6px; color: var(--green-900); font: 750 18px "Manrope", sans-serif; letter-spacing: -.3px; }
+.chat-start > p { max-width: 300px; margin: 0 0 13px; color: #75847c; font-size: 11px; line-height: 1.5; }
+.chat-start .language-select { margin-top: 14px; }
+.chat-stage { padding: 14px 0 7px; }
+.chat-stage > h3 { font-size: 17px; }
+.stage-help { margin: 0 0 13px; color: #7d8a82; font-size: 10px; line-height: 1.55; }
+.stage-help strong { color: #426b50; }
+.chat-stage > .search-field { margin-bottom: 10px; }
+.chat-stage > .button { margin-top: 12px; }
+.chat-stage .patient-list { max-height: 250px; overflow: auto; }
+.chat-capture { display: flex; flex-direction: column; align-items: center; padding: 13px 10px; margin-bottom: 12px; border-radius: 12px; background: #f4f9f5; }
+.chat-capture .capture-orb { margin-top: 0; }
+.chat-capture .capture-status { margin-bottom: 8px; }
+.chat-capture .inline-notice { margin-bottom: 0; }
+.chat-stage .measurement-grid { margin-top: 10px; }
+.chat-stage .review-summary { margin-top: 11px; }
+.chat-stage .workflow-actions { margin-top: 13px; }
+.saved-stage { text-align: center; }
+.saved-stage .success-check { width: 53px; height: 53px; margin-bottom: 12px; box-shadow: 0 0 0 7px #edf7ef; }
+.saved-stage .success-check span { font-size: 20px; }
+.saved-stage > h3 { margin-top: 6px; }
+.saved-stage .success-record { text-align: left; }
+.saved-stage .new-visit-button { margin: 14px 0 0; }
+.chat-workspace-footer { min-height: 35px; margin-top: 12px; padding-top: 9px; border-top: 1px solid #edf1ee; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.chat-workspace-footer .storage-caption { margin: 0; justify-content: flex-start; }
+.chat-history { width: min(100%, 790px); margin: 12px auto 0; border: 1px solid #e5ece7; border-radius: 12px; background: rgba(255,255,255,.82); }
+.chat-history summary { min-height: 44px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; color: #476653; font-size: 10px; font-weight: 700; cursor: pointer; list-style-position: inside; }
+.chat-history summary span { color: #89978e; font-size: 9px; font-weight: 400; }
+.chat-history > .empty-hint { margin: 0; }
+.chat-history .recent-list { border: 0; border-radius: 0 0 12px 12px; }
+.chat-history .recent-visit { padding: 10px 14px; }
+.mode-info { width: min(100%, 790px); margin: 11px auto 0; padding: 10px 14px; }
+.mode-info p { line-height: 1.4; }
+
+@media (max-width: 700px) {
+  .auth-page { justify-content: flex-start; padding-top: max(28px, 8vh); }
+  .auth-card { padding: 26px 21px; border-radius: 17px; }
+  .topbar { gap: 8px; }
+  .topbar-actions { gap: 8px; }
+  .account-email { display: none; }
+  .signout-button { font-size: 9px; }
+  .chat-page-heading { align-items: flex-start; }
+  .chat-page-heading h1 { font-size: 22px; }
+  .chat-language select { min-width: 112px; max-width: 130px; }
+  .chat-workspace { min-height: 0; padding: 15px 13px 10px; border-radius: 15px; }
+  .chat-workspace-header { gap: 8px; }
+  .assistant-avatar { width: 33px; height: 33px; flex-basis: 33px; }
+  .chat-workspace-header h2 { font-size: 12px; }
+  .chat-workspace-header p { max-width: 200px; font-size: 8px; }
+  .assistant-status { gap: 4px; font-size: 8px; }
+  .chat-message { max-width: 95%; }
+  .chat-message p { padding: 9px 10px; font-size: 10px; }
+  .chat-start { min-height: 275px; padding: 13px 10px; }
+  .chat-start .voice-orb-wrap { width: 126px; height: 126px; }
+  .chat-start .voice-orb { width: 80px; height: 80px; }
+  .chat-start h3 { font-size: 17px; }
+  .chat-stage .patient-location { max-width: 80px; }
+  .chat-stage .review-patient { align-items: flex-start; }
+  .chat-stage .review-grid { gap: 13px 10px; }
+  .chat-workspace-footer { align-items: flex-start; }
+  .chat-workspace-footer .storage-caption { font-size: 8px; }
+  .mode-info { margin-top: 10px; }
+}
+
+@media (max-width: 380px) {
+  .auth-card { padding: 23px 17px; }
+  .chat-page-heading h1 { font-size: 19px; }
+  .chat-language select { min-width: 100px; }
+  .storage-badge { max-width: 138px; }
+  .topbar-actions { gap: 7px; }
+  .storage-badge { max-width: 120px; overflow: hidden; white-space: nowrap; }
+  .chat-stage .patient-option { gap: 7px; padding: 8px; }
+}

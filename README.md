@@ -29,15 +29,21 @@ Open <http://localhost:3000>.
 
 ## Supabase setup
 
-1. Create a Supabase project and open **Authentication → Sign In / Providers**. Enable
-   **Anonymous Sign-Ins**. Connected mode cannot sign in until this is enabled.
-2. In the SQL Editor, run
-   [`supabase/migrations/20261128000000_voxseva_visits.sql`](supabase/migrations/20261128000000_voxseva_visits.sql).
-3. Run [`supabase/seed.sql`](supabase/seed.sql) to load the three fictional patients,
+1. In Supabase **Authentication → Sign In / Providers**, enable **Email** and
+   **Google**. Set the minimum password length to 8 or greater. For email confirmation,
+   configure the project email provider and templates.
+2. Configure Google OAuth credentials in Supabase. Set the Google Cloud OAuth callback
+   to `https://<project-ref>.supabase.co/auth/v1/callback`.
+3. In **Authentication → URL Configuration**, add your app URLs (for example
+   `http://localhost:5173` and the deployed origin) to the allowed redirect URLs.
+4. In the SQL Editor, apply both migrations in timestamp order:
+   [`20261128000000_voxseva_visits.sql`](supabase/migrations/20261128000000_voxseva_visits.sql),
+   then [`20261128142000_require_worker_accounts.sql`](supabase/migrations/20261128142000_require_worker_accounts.sql).
+5. Run [`supabase/seed.sql`](supabase/seed.sql) to load the three fictional patients,
    including Lakshmi (`P102`).
-4. Copy the project URL and the browser-safe **publishable** key from the Supabase
+6. Copy the project URL and the browser-safe **publishable** key from the Supabase
    project settings. Never use a secret or `service_role` key in the frontend.
-5. Add these values to `.env` for Vite, then restart the dev server:
+7. Add these values to `.env` for Vite, then restart the dev server:
 
 ```dotenv
 VITE_SUPABASE_URL=https://your-project.supabase.co
@@ -47,10 +53,14 @@ VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
 For a Docker build, use the same build-time variables in `.env` and rebuild with
 `docker compose up --build`.
 
-The migration enables RLS, allows authenticated demo users to read the fictional
-patient profiles, and limits visit reads/inserts to the authenticated user's own
-`auth.uid()`. It grants no anonymous access to medical visit rows. Anonymous users
-receive a Supabase Auth identity; Supabase persists the session in the browser.
+The app supports email/password registration and sign-in (passwords must be at least
+8 characters), plus Google sign-in/account creation. New email accounts may need to
+confirm their address before signing in. The OAuth return URL is the app origin.
+
+The migrations enable RLS and allow authenticated workers to read the fictional
+patient profiles. Visit reads/inserts are limited to the authenticated user's own
+`auth.uid()`, and visit policies reject Supabase anonymous sessions. Supabase persists
+the authenticated session in the browser; signing out returns to the sign-in page.
 
 When either Supabase setting is supplied, the app selects **Supabase Connected Mode**.
 If configuration, sign-in, or a database request fails, the error is shown; the app
@@ -63,7 +73,7 @@ automatically.
 | Mode | Visit storage | Identity |
 |---|---|---|
 | Local Demo Mode | Browser IndexedDB | No account |
-| Supabase Connected Mode | Supabase PostgreSQL | Supabase anonymous sign-in |
+| Supabase Connected Mode | Supabase PostgreSQL | Worker email/password or Google account |
 
 Only structured, confirmed visit data is saved. The app does not store raw audio.
 Use fictional data only. This hackathon prototype has not been assessed for clinical,

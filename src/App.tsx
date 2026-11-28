@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
 import type { ConfirmedVisit, Patient, Visit, VisitRepository } from "./shared/contracts";
+import AuthScreen from "./components/AuthScreen";
+import { supabaseClient } from "./lib/supabase/client";
 import { createSession, processRecognitionFailure, processTurn } from "./voice/conversation";
 import type { VoiceSession } from "./voice/types";
 import { createSpeechController, detectMicrophoneCapability, type SpeechController } from "./voice/speech";
@@ -41,6 +44,9 @@ function stageScreen(session: VoiceSession): Screen {
 
 export default function App({ repository: initialRepository, localRepository, notice }: AppProps) {
   const [repository, setRepository] = useState(initialRepository);
+  const [authSession, setAuthSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(initialRepository.mode !== "supabase");
+  const [authError, setAuthError] = useState("");
   const [patients, setPatients] = useState<Patient[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
   const [screen, setScreen] = useState<Screen>("welcome");
@@ -80,6 +86,89 @@ export default function App({ repository: initialRepository, localRepository, no
 
   useEffect(() => {
     let active = true;
+    if (repository.mode !== "supabase") {
+      setAuthSession(null);
+      setAuthError("");
+      setAuthReady(true);
+      return () => { active = false; };
+    }
+
+    setAuthReady(false);
+    if (!supabaseClient) {
+      setAuthSession(null);
+      setAuthError(notice);
+      setAuthReady(true);
+      return () => { active = false; };
+    }
+    const client = supabaseClient;
+
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      if (session?.user.is_anonymous) {
+        setAuthSession(null);
+        window.setTimeout(() => { void client.auth.signOut(); }, 0);
+      } else {
+        setAuthSession(session);
+        setAuthError("");
+      }
+    });
+
+    void client.auth.getSession()
+      .then(({ data, error: sessionError }) => {
+        if (!active) return;
+        if (sessionError) {
+          setAuthError(`Could not check your sign-in: ${sessionError.message}`);
+          setAuthSession(null);
+          return;
+        }
+        if (data.session?.user.is_anonymous) {
+          setAuthSession(null);
+          void client.auth.signOut();
+          return;
+        }
+        setAuthSession(data.session);
+        setAuthError("");
+      })
+      .catch((sessionError: unknown) => {
+        if (active) setAuthError(messageOf(sessionError));
+      })
+      .finally(() => {
+        if (active) setAuthReady(true);
+      });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [repository.mode, notice]);
+
+  const authenticatedUserId = authSession?.user.id;
+
+  useEffect(() => {
+    if (repository.mode !== "supabase") return;
+    const newSession = createSession(language);
+    sessionRef.current = newSession;
+    setSession(newSession);
+    setScreen("welcome");
+    setSavedVisit(null);
+    setPendingVisit(null);
+    setTranscript("");
+  }, [repository.mode, authenticatedUserId]);
+
+  useEffect(() => {
+    let active = true;
+    if (repository.mode === "supabase" && (!authReady || !authenticatedUserId)) {
+      if (authReady) {
+        setPatients([]);
+        setVisits([]);
+        setLoading(false);
+      }
+      return () => { active = false; };
+    }
+    if (repository.mode === "supabase") {
+      setPatients([]);
+      setVisits([]);
+    }
     setLoading(true);
     Promise.all([repository.listPatients(), repository.listVisits()])
       .then(([patientRows, visitRows]) => {
@@ -97,7 +186,7 @@ export default function App({ repository: initialRepository, localRepository, no
     return () => {
       active = false;
     };
-  }, [repository]);
+  }, [repository, authReady, authenticatedUserId]);
 
   const sayReply = (text: string) => {
     void speak(text, {
@@ -213,6 +302,23 @@ export default function App({ repository: initialRepository, localRepository, no
     setReply("Local Demo Mode is active. Visits are stored in this browser.");
   };
 
+  const signOut = async () => {
+    if (!supabaseClient) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: signOutError } = await supabaseClient.auth.signOut();
+      if (signOutError) throw signOutError;
+      setScreen("welcome");
+      setSavedVisit(null);
+      setSession(createSession(language));
+    } catch (signOutError) {
+      setError(`Could not sign out: ${messageOf(signOutError)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const confirmSelectedPatient = (patient: Patient) => {
     if (sessionRef.current.voice.stage === "PATIENT_SELECTION") {
       applyTurn(patient.nameEn, false, true);
@@ -257,6 +363,13 @@ export default function App({ repository: initialRepository, localRepository, no
   const modeNotice = isLocalMode ? "Visits are saved privately in this browser." : notice;
   const isReviewConfirmed = session.voice.reviewConfirmed;
 
+  if (repository.mode === "supabase" && !authReady) {
+    return <main className="auth-page"><p className="loading-line" role="status">Checking your secure sign-in…</p></main>;
+  }
+  if (repository.mode === "supabase" && !authSession) {
+    return <AuthScreen client={supabaseClient} configurationError={authError || undefined} onUseLocalDemo={localRepository ? changeRepository : undefined} />;
+  }
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -264,16 +377,35 @@ export default function App({ repository: initialRepository, localRepository, no
           <span className="brand-mark" aria-hidden="true">v</span>
           <span><strong>VoxSeva</strong><small>community health</small></span>
         </a>
-        <span className={`storage-badge ${isLocalMode ? "storage-local" : "storage-connected"}`}>
-          <span className="status-dot" aria-hidden="true" />{storageLabel}
-        </span>
+        <div className="topbar-actions">
+          <span className={`storage-badge ${isLocalMode ? "storage-local" : "storage-connected"}`}>
+            <span className="status-dot" aria-hidden="true" />{storageLabel}
+          </span>
+          {authSession && (
+            <>
+              <span className="account-email">{authSession.user.email ?? "Asha worker"}</span>
+              <button type="button" className="signout-button" onClick={() => void signOut()} disabled={busy}>Sign out</button>
+            </>
+          )}
+        </div>
       </header>
 
       <div className="content-wrap">
-        <div className="welcome-line">
-          <span className="eyebrow">SCALER × WISPR HEALTH PROTOTYPE</span>
-          <span className="privacy-note"><span aria-hidden="true">⌑</span> Fictional data only · No audio stored</span>
+        <div className="chat-page-heading">
+          <div><span className="eyebrow">SCALER × WISPR HEALTH PROTOTYPE</span><h1>Your voice visit workspace</h1></div>
+          <label className="chat-language">
+            <span>Language</span>
+            <select value={language} disabled={session.voice.stage !== "IDLE"} onChange={(event) => {
+              const next = event.target.value as "en-IN" | "kn-IN";
+              setLanguage(next);
+              if (session.voice.stage === "IDLE") setSession(createSession(next));
+            }}>
+              <option value="en-IN">English</option>
+              <option value="kn-IN">ಕನ್ನಡ · Kannada</option>
+            </select>
+          </label>
         </div>
+        <p className="privacy-note"><span aria-hidden="true">⌑</span> Fictional data only · Voice recordings are never stored</p>
 
         {error && (
           <div className="alert alert-error" role="alert">
@@ -288,220 +420,159 @@ export default function App({ repository: initialRepository, localRepository, no
           <div className="alert alert-error" role="alert">No patient profiles are available in this storage mode.</div>
         )}
 
-        {screen === "welcome" && (
-          <section className="welcome-layout" aria-labelledby="welcome-title">
-            <div className="welcome-card">
-              <div className="welcome-copy">
-                <span className="eyebrow green-eyebrow">A calmer way to document care</span>
-                <h1 id="welcome-title">Your voice.<br /><span>Clear care notes.</span></h1>
-                <p>Speak naturally in Kannada or English. We’ll organize the visit, read it back, and save only after you confirm.</p>
-                <ul className="benefit-list">
-                  <li><span>✓</span> Keep your attention with the patient</li>
-                  <li><span>✓</span> Review every value before saving</li>
-                  <li><span>✓</span> Your recordings are never stored</li>
-                </ul>
+        <section className="chat-workspace" aria-labelledby="workspace-title">
+          <div className="chat-workspace-header">
+            <div className="assistant-avatar" aria-hidden="true">✦</div>
+            <div><span className="eyebrow green-eyebrow">VOICE ASSISTANT</span><h2 id="workspace-title">VoxSeva Visit Assistant</h2><p>Speak naturally. Review every detail before saving.</p></div>
+            <span className={`assistant-status ${isListening ? "assistant-status-live" : ""}`}><i />{isListening ? "Listening" : speaking ? "Speaking" : "Ready"}</span>
+          </div>
+
+          <div className="chat-conversation" aria-live="polite">
+            <div className="chat-message assistant-message"><span className="chat-message-icon" aria-hidden="true">✦</span><p>
+              {screen === "welcome" ? "Namaste! Start a new visit whenever you’re ready. I’ll help identify the patient, capture the visit, and review it with you before anything is saved." : reply}
+            </p></div>
+            {transcript && <div className="chat-message worker-message"><p>{transcript}</p></div>}
+          </div>
+
+          {screen === "welcome" && (
+            <div className="chat-start">
+              <div className={`voice-orb-wrap ${isListening ? "orb-active" : ""} ${speaking ? "orb-speaking" : ""}`}>
+                <span className="orb-ring orb-ring-one" /><span className="orb-ring orb-ring-two" />
+                <button className="voice-orb" type="button" onClick={beginVisit} disabled={loading || patients.length === 0} aria-label="Start a new voice visit"><span className="mic-icon" aria-hidden="true">●</span></button>
               </div>
-              <div className="voice-start">
-                <div className={`voice-orb-wrap ${isListening ? "orb-active" : ""} ${speaking ? "orb-speaking" : ""}`}>
-                  <span className="orb-ring orb-ring-one" />
-                  <span className="orb-ring orb-ring-two" />
-                  <button className="voice-orb" type="button" onClick={beginVisit} disabled={loading || patients.length === 0} aria-label="Start a new voice visit">
-                    <span className="mic-icon" aria-hidden="true">●</span>
-                  </button>
+              <h3>Start a new visit</h3>
+              <p>Tap to begin. No patient details are saved until you review.</p>
+              <button className="button button-primary start-button" onClick={beginVisit} disabled={loading || patients.length === 0}>Begin visit <span aria-hidden="true">→</span></button>
+            </div>
+          )}
+
+          {screen === "patient" && (
+            <div className="chat-stage">
+              <h3>Who are you visiting?</h3>
+              <p className="stage-help">Say the patient’s name, or select a fictional patient below.</p>
+              <label className="search-field">
+                <span className="sr-only">Search fictional patients</span><span aria-hidden="true">⌕</span>
+                <input value={patientQuery} onChange={(event) => setPatientQuery(event.target.value)} placeholder="Search a name, village, or ID" autoComplete="off" />
+              </label>
+              <div className="patient-list">
+                {(candidates.length ? candidates : matchingPatients).map((patient) => {
+                  const selected = patient.id === session.draft.patientId;
+                  return (
+                    <button className={`patient-option ${selected ? "patient-selected" : ""}`} key={patient.id} onClick={() => confirmSelectedPatient(patient)}>
+                      <span className="avatar">{initials(patient.nameEn)}</span>
+                      <span className="patient-main"><strong>{patient.nameEn}</strong><span lang="kn">{patient.name}</span></span>
+                      <span className="patient-location">{patient.village}<small>{patient.id}</small></span>
+                      <span className={`select-mark ${selected ? "select-mark-on" : ""}`} aria-hidden="true">{selected ? "✓" : "›"}</span>
+                    </button>
+                  );
+                })}
+                {!matchingPatients.length && !candidates.length && <p className="empty-hint">No matching fictional patient. Try another spelling or patient ID.</p>}
+              </div>
+              <button className={`button ${isListening ? "button-stop" : "button-outline"}`} type="button" onClick={listen}>{isListening ? "Stop listening" : "Speak patient name"}</button>
+            </div>
+          )}
+
+          {screen === "capture" && (
+            <div className="chat-stage">
+              <h3>Tell me about this visit</h3>
+              <p className="stage-help">Patient: <strong>{selectedPatient?.nameEn ?? "Selected patient"}</strong> · {asDate(session.draft.visitDate)}</p>
+              <div className="chat-capture">
+                <div className={`capture-orb ${isListening ? "capture-orb-active" : ""} ${speaking ? "capture-orb-speaking" : ""}`} aria-hidden="true"><span className="orb-wave wave-a" /><span className="orb-wave wave-b" /><span className="capture-mic">●</span></div>
+                <p className="capture-status">{isListening ? "Listening…" : speaking ? "Speaking…" : "Ready when you are"}</p>
+                <button className={`button ${isListening ? "button-stop" : "button-primary"}`} onClick={listen} disabled={!capability.supported && !isListening}>{isListening ? "Stop listening" : "Start listening"}</button>
+                {!capability.supported && <p className="inline-notice" role="status">{capability.message}</p>}
+              </div>
+              <div className="transcript-box"><span className="transcript-label">LATEST TRANSCRIPTION</span><p>{transcript || "Your spoken words will appear here. No audio is recorded or stored."}</p></div>
+              <div className="measurement-grid">
+                <MeasurementCard label="Blood pressure" value={session.draft.bp ? `${session.draft.bp.systolic}/${session.draft.bp.diastolic}` : "— / —"} unit="mmHg" />
+                <MeasurementCard label="Blood glucose" value={session.draft.glucose ? String(session.draft.glucose.value) : "—"} unit="mg/dL" />
+                <MeasurementCard label="Glucose context" value={session.voice.glucoseContext ?? "Not recorded"} unit="" />
+                <MeasurementCard label="Follow-up" value={session.voice.followUpDate ?? "Not recorded"} unit="" />
+              </div>
+            </div>
+          )}
+
+          {screen === "review" && (
+            <div className="chat-stage">
+              <h3>Review before saving</h3>
+              <p className="stage-help">Check each detail with the patient. Nothing is saved yet.</p>
+              <div className="review-summary">
+                <div className="review-patient">
+                  <span className="avatar avatar-large">{initials(selectedPatient?.nameEn ?? "V")}</span>
+                  <div><span className="eyebrow">PATIENT</span><h2>{selectedPatient?.nameEn ?? session.draft.patientId}</h2><p>{selectedPatient?.village} · {session.draft.patientId}</p></div>
+                  <span className="verified-tag">✓ Identity confirmed</span>
                 </div>
-                <h2>Start a new visit</h2>
-                <p>Tap to begin. No patient details are saved until you review.</p>
-                <button className="button button-primary start-button" onClick={beginVisit} disabled={loading || patients.length === 0}>Begin visit <span aria-hidden="true">→</span></button>
-                <label className="language-select">
-                  <span>Conversation language</span>
-                  <select value={language} onChange={(event) => {
-                    const next = event.target.value as "en-IN" | "kn-IN";
-                    setLanguage(next);
-                    if (session.voice.stage === "IDLE") setSession(createSession(next));
-                  }}>
-                    <option value="en-IN">English</option>
-                    <option value="kn-IN">ಕನ್ನಡ · Kannada</option>
-                  </select>
-                </label>
-              </div>
-            </div>
-
-            <div className="mode-info">
-              <span className="mode-info-icon" aria-hidden="true">{isLocalMode ? "⌂" : "✓"}</span>
-              <div><strong>{storageLabel}</strong><p>{modeNotice}</p></div>
-            </div>
-
-            <section className="recent-section" aria-labelledby="recent-heading">
-              <div className="section-heading">
-                <div><span className="eyebrow">YOUR WORKSPACE</span><h2 id="recent-heading">Recent visits</h2></div>
-                <span className="count-pill">{visits.length} saved</span>
-              </div>
-              {visits.length === 0 ? (
-                <div className="empty-history"><span aria-hidden="true">♡</span><p>Your confirmed visits will appear here.</p></div>
-              ) : (
-                <div className="recent-list">
-                  {visits.slice(0, 4).map((visit) => {
-                    const patient = patients.find((item) => item.id === visit.patientId);
-                    return (
-                      <button className="recent-visit" key={visit.id} onClick={() => void openSavedVisit(visit.id)}>
-                        <span className="avatar">{initials(patient?.nameEn ?? "V")}</span>
-                        <span className="recent-person"><strong>{patient?.nameEn ?? visit.patientId}</strong><small>{patient?.village ?? "Patient"} · {asDate(visit.visitDate)}</small></span>
-                        <span className="recent-result">{visit.bp ? `${visit.bp.systolic}/${visit.bp.diastolic}` : `${visit.glucose?.value} mg/dL`}</span>
-                        <span className="chevron" aria-hidden="true">›</span>
-                      </button>
-                    );
-                  })}
+                <div className="review-grid">
+                  <ReviewField label="Visit date" value={asDate(session.draft.visitDate)} />
+                  <ReviewField label="Blood pressure" value={session.draft.bp ? `${session.draft.bp.systolic} / ${session.draft.bp.diastolic} mmHg` : "Not recorded"} />
+                  <ReviewField label="Blood glucose" value={session.draft.glucose ? `${session.draft.glucose.value} mg/dL` : "Not recorded"} />
+                  <ReviewField label="Test context" value={session.voice.glucoseContext ?? "Not recorded"} />
+                  <ReviewField label="Follow-up date" value={asDate(session.voice.followUpDate)} />
                 </div>
-              )}
-            </section>
-          </section>
-        )}
-
-        {screen === "patient" && (
-          <section className="workflow-card" aria-labelledby="patient-title">
-            <WorkflowHeader step={1} title="Who are you visiting?" description="Find a patient by name, village, or patient ID." />
-            <div className="voice-prompt">
-              <span className="prompt-icon" aria-hidden="true">✦</span><p>{reply}</p>
-              <button className={`mini-mic ${isListening ? "mini-mic-active" : ""}`} onClick={listen} aria-label={isListening ? "Stop listening" : "Listen for response"}>{isListening ? "Ⅱ" : "●"}</button>
+                <div className={`confirmation-status ${isReviewConfirmed ? "confirmation-done" : ""}`}>
+                  <span aria-hidden="true">{isReviewConfirmed ? "✓" : "!"}</span>
+                  <div><strong>{isReviewConfirmed ? "Summary confirmed" : "Worker confirmation needed"}</strong><p>{isReviewConfirmed ? "Your confirmed values are ready to save." : "Read the summary aloud, then confirm verbally or use the button below."}</p></div>
+                </div>
+              </div>
+              {error && pendingVisit && <button className="button button-outline retry-save" disabled={busy} onClick={() => void saveConfirmedVisit(pendingVisit)}>{busy ? "Retrying save…" : "Retry saving the same confirmed visit"}</button>}
+              <div className="workflow-actions">
+                <button className="text-button" onClick={() => setScreen("capture")}>Make a correction</button>
+                <button className="button button-primary" disabled={busy} onClick={saveAfterReview}>{busy ? "Saving securely…" : isReviewConfirmed ? "Save visit" : "Confirm details"}<span aria-hidden="true">→</span></button>
+              </div>
+              <p className="consent-note">This fictional record is saved only after confirmation. No voice recording is retained.</p>
             </div>
-            <label className="search-field">
-              <span className="sr-only">Search fictional patients</span>
-              <span aria-hidden="true">⌕</span>
-              <input value={patientQuery} onChange={(event) => setPatientQuery(event.target.value)} placeholder="Search a name, village, or ID" autoComplete="off" />
-            </label>
-            <div className="patient-list">
-              {(candidates.length ? candidates : matchingPatients).map((patient) => {
-                const selected = patient.id === session.draft.patientId;
+          )}
+
+          {screen === "success" && savedVisit && (
+            <div className="chat-stage saved-stage">
+              <div className="success-check" aria-hidden="true"><span>✓</span></div>
+              <h3>Visit Saved Successfully</h3>
+              <p className="stage-help">The confirmed visit is now available in {isLocalMode ? "this browser" : "your Supabase account"}.</p>
+              <div className="success-record">
+                <div className="record-heading"><span className="avatar">{initials(patients.find((patient) => patient.id === savedVisit.patientId)?.nameEn ?? "V")}</span><div><span className="eyebrow">PATIENT</span><strong>{patients.find((patient) => patient.id === savedVisit.patientId)?.nameEn ?? savedVisit.patientId}</strong></div><span className="verified-tag">Saved</span></div>
+                <div className="success-measurements">
+                  {savedVisit.bp && <ReviewField label="Blood pressure" value={`${savedVisit.bp.systolic} / ${savedVisit.bp.diastolic} mmHg`} />}
+                  {savedVisit.glucose && <ReviewField label="Blood glucose" value={`${savedVisit.glucose.value} mg/dL${savedVisit.glucoseContext ? ` · ${savedVisit.glucoseContext}` : ""}`} />}
+                  <ReviewField label="Visit date" value={asDate(savedVisit.visitDate)} />
+                  <ReviewField label="Next follow-up" value={asDate(savedVisit.followUpDate)} />
+                </div>
+              </div>
+              <button className="button button-primary new-visit-button" onClick={beginVisit}>Start another visit <span aria-hidden="true">→</span></button>
+            </div>
+          )}
+
+          {screen !== "welcome" && screen !== "success" && (
+            <ManualTurnForm value={typedTurn} onChange={setTypedTurn} onSubmit={submitTypedTurn} />
+          )}
+          {speechNotice && <p className="inline-notice" role="status">{speechNotice}</p>}
+          <div className="chat-workspace-footer">
+            <span className="storage-caption"><span className="status-dot" aria-hidden="true" />{storageLabel} · Fictional prototype</span>
+            {screen !== "welcome" && screen !== "success" && <button className="text-button" onClick={() => setScreen("welcome")}>Exit visit</button>}
+          </div>
+        </section>
+
+        <details className="chat-history">
+          <summary>Recent visits <span>{visits.length} saved</span></summary>
+          {visits.length === 0 ? <p className="empty-hint">Your confirmed visits will appear here.</p> : (
+            <div className="recent-list">
+              {visits.slice(0, 8).map((visit) => {
+                const patient = patients.find((item) => item.id === visit.patientId);
                 return (
-                  <button className={`patient-option ${selected ? "patient-selected" : ""}`} key={patient.id} onClick={() => confirmSelectedPatient(patient)}>
-                    <span className="avatar">{initials(patient.nameEn)}</span>
-                    <span className="patient-main"><strong>{patient.nameEn}</strong><span lang="kn">{patient.name}</span></span>
-                    <span className="patient-location">{patient.village}<small>{patient.id}</small></span>
-                    <span className={`select-mark ${selected ? "select-mark-on" : ""}`} aria-hidden="true">{selected ? "✓" : "›"}</span>
+                  <button className="recent-visit" key={visit.id} onClick={() => void openSavedVisit(visit.id)}>
+                    <span className="avatar">{initials(patient?.nameEn ?? "V")}</span>
+                    <span className="recent-person"><strong>{patient?.nameEn ?? visit.patientId}</strong><small>{patient?.village ?? "Patient"} · {asDate(visit.visitDate)}</small></span>
+                    <span className="recent-result">{visit.bp ? `${visit.bp.systolic}/${visit.bp.diastolic}` : `${visit.glucose?.value} mg/dL`}</span>
+                    <span className="chevron" aria-hidden="true">›</span>
                   </button>
                 );
               })}
-              {!matchingPatients.length && !candidates.length && <p className="empty-hint">No matching fictional patient. Try another spelling or patient ID.</p>}
             </div>
-            <div className="screen-footer"><button className="text-button" onClick={() => setScreen("welcome")}>← Exit visit</button></div>
-          </section>
-        )}
-
-        {screen === "capture" && (
-          <section className="workflow-card" aria-labelledby="capture-title">
-            <WorkflowHeader step={2} title="Tell us about this visit" description={`Recording for ${selectedPatient?.nameEn ?? "selected patient"} · ${asDate(session.draft.visitDate)}`} />
-            <div className="capture-layout">
-              <div className="capture-left">
-                <div className={`capture-orb ${isListening ? "capture-orb-active" : ""} ${speaking ? "capture-orb-speaking" : ""}`} aria-hidden="true">
-                  <span className="orb-wave wave-a" /><span className="orb-wave wave-b" />
-                  <span className="capture-mic">●</span>
-                </div>
-                <p className="capture-status">{isListening ? "Listening…" : speaking ? "Speaking…" : "Ready when you are"}</p>
-                <button className={`button ${isListening ? "button-stop" : "button-primary"}`} onClick={listen} disabled={!capability.supported && !isListening}>
-                  {isListening ? "Stop listening" : "Start listening"}
-                </button>
-                <p className="small-muted">You can speak in short phrases. Tap again to listen after each reply.</p>
-                {!capability.supported && <p className="inline-notice" role="status">{capability.message}</p>}
-              </div>
-              <div className="capture-right">
-                <div className="section-heading compact-heading"><div><span className="eyebrow">VISIT NOTES</span><h2>Captured so far</h2></div><span className="live-pill"><i /> Live</span></div>
-                <div className="transcript-box">
-                  <span className="transcript-label">LATEST TRANSCRIPTION</span>
-                  <p>{transcript || "Your spoken words will appear here. No audio is recorded or stored."}</p>
-                </div>
-                <div className="measurement-grid">
-                  <MeasurementCard label="Blood pressure" value={session.draft.bp ? `${session.draft.bp.systolic}/${session.draft.bp.diastolic}` : "— / —"} unit="mmHg" />
-                  <MeasurementCard label="Blood glucose" value={session.draft.glucose ? String(session.draft.glucose.value) : "—"} unit="mg/dL" />
-                  <MeasurementCard label="Glucose context" value={session.voice.glucoseContext ?? "Not recorded"} unit="" />
-                  <MeasurementCard label="Follow-up" value={session.voice.followUpDate ?? "Not recorded"} unit="" />
-                </div>
-                <div className="assistant-reply"><span aria-hidden="true">✦</span><p>{reply}</p></div>
-              </div>
-            </div>
-            <ManualTurnForm value={typedTurn} onChange={setTypedTurn} onSubmit={submitTypedTurn} />
-            {speechNotice && <p className="inline-notice" role="status">{speechNotice}</p>}
-            <div className="screen-footer"><button className="text-button" onClick={() => setScreen("patient")}>← Change patient</button></div>
-          </section>
-        )}
-
-        {screen === "review" && (
-          <section className="workflow-card" aria-labelledby="review-title">
-            <WorkflowHeader step={3} title="Review before saving" description="Check every detail with the patient. Nothing is saved yet." />
-            <div className="review-summary">
-              <div className="review-patient">
-                <span className="avatar avatar-large">{initials(selectedPatient?.nameEn ?? "V")}</span>
-                <div><span className="eyebrow">PATIENT</span><h2>{selectedPatient?.nameEn ?? session.draft.patientId}</h2><p>{selectedPatient?.village} · {session.draft.patientId}</p></div>
-                <span className="verified-tag">✓ Identity confirmed</span>
-              </div>
-              <div className="review-grid">
-                <ReviewField label="Visit date" value={asDate(session.draft.visitDate)} />
-                <ReviewField label="Blood pressure" value={session.draft.bp ? `${session.draft.bp.systolic} / ${session.draft.bp.diastolic} mmHg` : "Not recorded"} />
-                <ReviewField label="Blood glucose" value={session.draft.glucose ? `${session.draft.glucose.value} mg/dL` : "Not recorded"} />
-                <ReviewField label="Test context" value={session.voice.glucoseContext ?? "Not recorded"} />
-                <ReviewField label="Follow-up date" value={asDate(session.voice.followUpDate)} />
-              </div>
-              <div className={`confirmation-status ${isReviewConfirmed ? "confirmation-done" : ""}`}>
-                <span aria-hidden="true">{isReviewConfirmed ? "✓" : "!"}</span>
-                <div><strong>{isReviewConfirmed ? "Summary confirmed" : "Worker confirmation needed"}</strong><p>{isReviewConfirmed ? "Your confirmed values are ready to save." : "Read the summary aloud, then confirm verbally or use the button below."}</p></div>
-              </div>
-            </div>
-            <div className="voice-prompt review-prompt"><span className="prompt-icon" aria-hidden="true">✦</span><p>{reply}</p><button className={`mini-mic ${isListening ? "mini-mic-active" : ""}`} onClick={listen} aria-label={isListening ? "Stop listening" : "Listen for response"}>{isListening ? "Ⅱ" : "●"}</button></div>
-            <ManualTurnForm value={typedTurn} onChange={setTypedTurn} onSubmit={submitTypedTurn} />
-            {error && pendingVisit && (
-              <button className="button button-outline retry-save" disabled={busy} onClick={() => void saveConfirmedVisit(pendingVisit)}>
-                {busy ? "Retrying save…" : "Retry saving the same confirmed visit"}
-              </button>
-            )}
-            <div className="workflow-actions">
-              <button className="text-button" onClick={() => setScreen("capture")}>← Make a correction</button>
-              <button className="button button-primary" disabled={busy} onClick={saveAfterReview}>
-                {busy ? "Saving securely…" : isReviewConfirmed ? "Save visit" : "Confirm details"}
-                <span aria-hidden="true">→</span>
-              </button>
-            </div>
-            <p className="consent-note">This fictional record is saved only after confirmation. No voice recording is retained.</p>
-          </section>
-        )}
-
-        {screen === "success" && savedVisit && (
-          <section className="success-card" aria-labelledby="success-title">
-            <div className="success-check" aria-hidden="true"><span>✓</span></div>
-            <span className="eyebrow green-eyebrow">RECORD COMPLETE</span>
-            <h1 id="success-title">Visit Saved Successfully</h1>
-            <p className="success-intro">The confirmed visit is now available in {isLocalMode ? "this browser" : "your Supabase workspace"}.</p>
-            <div className="success-record">
-              <div className="record-heading"><span className="avatar">{initials(patients.find((patient) => patient.id === savedVisit.patientId)?.nameEn ?? "V")}</span><div><span className="eyebrow">PATIENT</span><strong>{patients.find((patient) => patient.id === savedVisit.patientId)?.nameEn ?? savedVisit.patientId}</strong></div><span className="verified-tag">Saved</span></div>
-              <div className="success-measurements">
-                {savedVisit.bp && <ReviewField label="Blood pressure" value={`${savedVisit.bp.systolic} / ${savedVisit.bp.diastolic} mmHg`} />}
-                {savedVisit.glucose && <ReviewField label="Blood glucose" value={`${savedVisit.glucose.value} mg/dL${savedVisit.glucoseContext ? ` · ${savedVisit.glucoseContext}` : ""}`} />}
-                <ReviewField label="Visit date" value={asDate(savedVisit.visitDate)} />
-                <ReviewField label="Next follow-up" value={asDate(savedVisit.followUpDate)} />
-              </div>
-            </div>
-            <button className="button button-primary new-visit-button" onClick={beginVisit}>Start another visit <span aria-hidden="true">→</span></button>
-            <button className="text-button" onClick={() => setScreen("welcome")}>Back to workspace</button>
-          </section>
-        )}
-
-        {screen !== "welcome" && (
-          <div className="storage-caption"><span className="status-dot" aria-hidden="true" />{storageLabel}<span>·</span> Fictional prototype</div>
-        )}
-        {speechNotice && screen !== "capture" && <p className="speech-banner" role="status">{speechNotice}</p>}
+          )}
+        </details>
+        <div className="mode-info"><span className="mode-info-icon" aria-hidden="true">{isLocalMode ? "⌂" : "✓"}</span><div><strong>{storageLabel}</strong><p>{modeNotice}</p></div></div>
       </div>
       <footer className="footer"><span>VoxSeva Health</span><span>Fictional data prototype · Not for clinical use</span></footer>
     </main>
-  );
-}
-
-function WorkflowHeader({ step, title, description }: { step: number; title: string; description: string }) {
-  return (
-    <div className="workflow-header">
-      <div className="step-track" aria-label={`Step ${step} of 3`}>
-        {[1, 2, 3].map((item) => <span className={item <= step ? "step-on" : ""} key={item}>{item < step ? "✓" : item}</span>)}
-      </div>
-      <span className="eyebrow">VISIT DOCUMENTATION · STEP {step} OF 3</span>
-      <h1>{title}</h1><p>{description}</p>
-    </div>
   );
 }
 

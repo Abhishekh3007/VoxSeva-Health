@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import type { Session } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSupabaseVisitRepository } from "../../src/lib/data/supabaseRepository";
 import type { Database } from "../../src/lib/supabase/client";
@@ -35,24 +36,6 @@ function createMockRepository() {
     const url = new URL(requestUrl);
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
 
-    if (url.pathname.endsWith("/auth/v1/signup")) {
-      return response({
-        access_token: "mock-access-token",
-        token_type: "bearer",
-        expires_in: 3600,
-        refresh_token: "mock-refresh-token",
-        user: {
-          id: userId,
-          aud: "authenticated",
-          role: "authenticated",
-          app_metadata: { provider: "anonymous", providers: ["anonymous"] },
-          user_metadata: {},
-          created_at: "2026-11-28T00:00:00.000Z",
-          is_anonymous: true,
-        },
-      });
-    }
-
     if (url.pathname.endsWith("/rest/v1/patients")) return response([patientRow]);
 
     if (url.pathname.endsWith("/rest/v1/visits") && method === "POST") {
@@ -77,17 +60,35 @@ function createMockRepository() {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: fetchMock },
   });
-  return { repository: createSupabaseVisitRepository(client), fetchMock };
+  const session = {
+    access_token: "mock-access-token",
+    refresh_token: "mock-refresh-token",
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: {
+      id: userId,
+      aud: "authenticated",
+      role: "authenticated",
+      app_metadata: { provider: "google", providers: ["google"] },
+      user_metadata: {},
+      created_at: "2026-11-28T00:00:00.000Z",
+      email: "asha@example.test",
+      is_anonymous: false,
+    },
+  } as Session;
+  vi.spyOn(client.auth, "getSession").mockResolvedValue({ data: { session }, error: null });
+  return { repository: createSupabaseVisitRepository(client), fetchMock, client, session };
 }
 
 describe("Supabase visit repository", () => {
-  it("anonymous-signs in once for parallel reads and assigns the authenticated owner on save", async () => {
+  it("requires the signed-in worker and assigns their identity as visit owner", async () => {
     const { repository, fetchMock } = createMockRepository();
     const [patients, visits] = await Promise.all([repository.listPatients(), repository.listVisits()]);
 
     expect(patients).toEqual([{ id: "P102", name: "Lakshmi", nameEn: "Lakshmi", village: "Byrasandra" }]);
     expect(visits).toEqual([]);
-    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("/auth/v1/signup"))).toHaveLength(1);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/auth/v1/signup"))).toBe(false);
 
     const visit: ConfirmedVisit = {
       submissionId,
@@ -113,5 +114,12 @@ describe("Supabase visit repository", () => {
       follow_up_date: "2026-12-04",
     });
     expect(await repository.saveVisit(visit)).toEqual(saved);
+  });
+
+  it("rejects anonymous Supabase sessions for worker visit data", async () => {
+    const { repository, client, session } = createMockRepository();
+    const anonymousSession = { ...session, user: { ...session.user, is_anonymous: true } } as Session;
+    vi.spyOn(client.auth, "getSession").mockResolvedValue({ data: { session: anonymousSession }, error: null });
+    await expect(repository.listPatients()).rejects.toThrow("Sign in with your Asha worker account");
   });
 });

@@ -59,8 +59,12 @@ deletes local records. The page labels this as **Local Demo Mode**.
 
 `supabase/migrations/20261128000000_voxseva_visits.sql` creates the patient and visit
 tables, checks, duplicate-submission constraint, grants, and row-level policies.
-`supabase/seed.sql` inserts the three fictional patient rows. Enable Anonymous Sign-Ins
-in the Supabase Auth provider settings before using connected mode.
+`supabase/migrations/20261128142000_require_worker_accounts.sql` tightens visit policies
+to reject anonymous Auth identities as well as enforce the visit owner.
+`supabase/seed.sql` inserts the three fictional patient rows. Connected mode requires
+an authenticated worker account: email/password (minimum eight characters) or Google
+OAuth. Configure both providers and the app's allowed redirect URLs in Supabase Auth.
+Anonymous sessions are rejected by the application and cannot access visit data.
 
 ## Settings
 

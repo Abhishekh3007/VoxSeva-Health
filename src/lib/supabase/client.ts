@@ -72,7 +72,7 @@ export const supabaseConfiguration = {
 export const supabaseClient: SupabaseClient<Database> | null =
   url && publishableKey
     ? createClient<Database>(url, publishableKey, {
-        auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: false },
+        auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true },
       })
     : null;
 

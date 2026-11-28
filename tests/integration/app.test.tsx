@@ -10,7 +10,7 @@ afterEach(cleanup);
 describe("application startup", () => {
   it("shows the welcome workflow, local mode, and fictional patient matches", async () => {
     render(<App repository={createDemoRepository(new IDBFactory())} notice="Demo mode" />);
-    expect(screen.getByRole("heading", { name: "Your voice. Clear care notes." })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Start a new visit" })).toBeTruthy();
     expect(screen.getAllByText("Local Demo Mode").length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.getByRole("button", { name: /Begin visit/ }).hasAttribute("disabled")).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: /Begin visit/ }));

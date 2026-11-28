@@ -1,0 +1,11 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        # Read from the shell or a .env file if present. Empty builds the no-key demo.
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
+    ports:
+      - "${PORT:-3000}:8080"
+    restart: unless-stopped

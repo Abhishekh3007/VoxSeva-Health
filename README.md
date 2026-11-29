@@ -19,6 +19,10 @@ Open <http://localhost:5173>. With both Supabase variables unset, the app starts
 those records. The browser's speech-recognition support, microphone permission, and
 internet requirements vary; typed input is available as a fallback.
 
+To force the no-credentials workflow even when a configured `.env` exists, run
+`npm run dev:demo`. Use `npm run build:demo` for a local-only production bundle.
+The normal `dev` and `build` commands use the configured environment.
+
 Run the production build with `npm run build`, or use Docker:
 
 ```sh
@@ -26,6 +30,37 @@ docker compose up --build
 ```
 
 Open <http://localhost:3000>.
+
+To build and run Docker in local mode with the empty example settings:
+
+```sh
+docker compose --env-file .env.example up --build -d --wait
+```
+
+The container serves the Vite production bundle through nginx; it does not run a
+second backend. Supabase settings are build-time values, so changing them requires
+a rebuild. `PORT` changes the Compose host port (default `3000`).
+
+## Complete a visit
+
+Click **Begin visit**, then use one microphone tap for each spoken response. The
+manual response box sends the same commands through the same voice state machine.
+
+1. Say `P102` and confirm the displayed Lakshmi / P102 / Byrasandra identity with `Yes`.
+2. Say `BP 120/80, glucose 110, fasting, follow-up Friday`.
+3. Check the exact resolved follow-up date and say `Yes` to confirm it. You can also
+   specify an unambiguous future `YYYY-MM-DD` date.
+4. In review, use **Speak correction or confirmation** and say `Change sugar to 115`.
+   Glucose changes to 115 mg/dL; BP stays 120/80. Corrections invalidate the summary
+   confirmation. A changed follow-up also requires its date confirmation again.
+5. Say `Yes` to confirm the complete summary, then `Save visit` to save it.
+
+Success appears only after the selected repository returns the saved record. If
+saving fails, the app keeps the confirmed visit for retry with the same submission
+ID. You can also correct it and confirm again. A connected failure never silently
+saves a local copy. Open **Recent visits** after refreshing to retrieve the full
+saved record, including glucose context and follow-up. Unsaved drafts remain in
+memory and are not restored after closing or refreshing the page.
 
 ## Supabase setup
 
@@ -68,6 +103,10 @@ does not silently move records to IndexedDB. The worker may explicitly choose Lo
 Demo Mode from the error notice. Leaving both variables empty selects local mode
 automatically.
 
+An explicit Local Demo Mode choice is remembered in this browser, including after
+refresh. Use **Use Supabase Connected Mode** to return to the configured service.
+Local visits remain in IndexedDB and are not uploaded when you switch modes.
+
 ## Storage and privacy
 
 | Mode | Visit storage | Identity |
@@ -90,6 +129,9 @@ npm run build
 The browser microphone needs HTTPS or localhost in a supported browser. Speech
 recognition may require an internet connection and availability depends on the device.
 See [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) for the automated and manual checks.
+The default test command includes the voice engine, React workflow, authentication,
+and both repositories. Supabase HTTP and speech recognition are simulated in the
+automated workflow tests; they do not establish live microphone or deployed RLS behavior.
 
 ## Environment variables
 

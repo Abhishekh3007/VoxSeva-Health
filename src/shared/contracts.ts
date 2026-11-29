@@ -1,5 +1,4 @@
-// Shared contracts for all three developers. Types only. Explained in docs/CONTRACTS.md;
-// agree on a change with the team before editing.
+// Shared application/voice/persistence contracts. Explained in docs/CONTRACTS.md.
 
 export interface Patient {
   id: string;
@@ -74,7 +73,7 @@ export interface ConversationSession {
 export interface TurnResult {
   session: ConversationSession; // the next state
   reply: string; // what the assistant says
-  /** Set only on the turn where the worker confirms. The app then saves it. */
+  /** Set on the explicit save command after all required confirmations. */
   confirmedVisit?: ConfirmedVisit;
   failure?: SpeechFailure;
 }

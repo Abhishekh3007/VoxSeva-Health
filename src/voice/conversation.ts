@@ -53,6 +53,13 @@ function summary(session: VoiceSession, patients: Patient[]): string {
 /** Advances only when all required fields are known; ambiguity never erases a good value. */
 function nextPrompt(session: VoiceSession, patients: Patient[]): VoiceTurnResult {
   const voice = session.voice;
+  const dateOrderIssue = "The follow-up must be on or after the visit date. Please repeat the follow-up as YYYY-MM-DD.";
+  if (session.draft.visitDate && voice.followUpDate && voice.followUpDate < session.draft.visitDate) {
+    voice.issues.followUpDate = dateOrderIssue;
+    voice.followUpConfirmed = false;
+  } else if (voice.issues.followUpDate === dateOrderIssue) {
+    delete voice.issues.followUpDate;
+  }
   voice.stage = "CLARIFICATION";
   session.status = "clarifying";
   const fields: Field[] = ["bp", "glucose", "glucoseContext", "visitDate", "followUpDate"];
@@ -213,6 +220,7 @@ export function processTurn(input: ConversationSession, transcript: string, pati
     if (!ready) return { session, reply: 'The visit cannot be saved yet. Confirm the patient, both measurements, glucose context, follow-up date, and the complete summary first. Say "Retry" to hear the next question.' };
     const visit: ConfirmedVisit = {
       ...session.draft, patientId: session.draft.patientId!, visitDate: session.draft.visitDate!, confirmedAt: voice.confirmedAt!,
+      glucoseContext: voice.glucoseContext, followUpDate: voice.followUpDate,
     };
     voice.stage = "SAVE_REQUESTED";
     session.status = "processing";

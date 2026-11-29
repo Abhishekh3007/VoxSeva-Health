@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseUtterance } from "../../src/voice/parser";
 
-// Set to true when the real parser lands.
-const PARSER_READY = false;
-
 describe("parseUtterance", () => {
   it("never throws and returns the raw text", () => {
     const inputs = ["", "   ", "BP 120 over 80", "ಬಿಪಿ 120 80", "💉".repeat(1000)];
@@ -13,7 +10,7 @@ describe("parseUtterance", () => {
   });
 });
 
-describe.skipIf(!PARSER_READY)("parseUtterance real cases", () => {
+describe("parseUtterance real cases", () => {
   it("reads blood pressure and date in English", () => {
     expect(parseUtterance("BP 120 over 80 on 2026-01-15")).toMatchObject({
       intent: "record_visit",

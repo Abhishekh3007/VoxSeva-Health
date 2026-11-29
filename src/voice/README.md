@@ -59,17 +59,16 @@ custom coordinator, pass that exact instance to both factories.
    `action.visit`. `confirmedVisit` contains the same object for shared-contract
    compatibility: **consume one signal, not both**. A spoken `Save visit` is the
    final explicit save confirmation, after a separate read-back `Yes`.
-6. Retain `action.metadata`. Follow-up date, glucose context, and raw dictated
-   observations are outside the current shared persistence contract. The existing
-   repository validator strips unknown fields. Persisting this metadata needs a
-   team-approved contract/schema change; do not claim it was stored by the current
-   repository. `observations` is an utterance log, including corrections, not an
-   authoritative list of measurements. Structured draft values are authoritative.
+6. Follow-up date and glucose context are in the shared visit contract and the save
+   action's visit, and both repositories persist them. The React app also forwards
+   their metadata values explicitly. `metadata.observations` is a transient utterance
+   log, including corrections, and is not saved. Structured values are authoritative.
 7. The reducer ends at `SAVE_REQUESTED` (`status: "processing"`). Only the app
    sets `status: "saved"` after persistence succeeds and speaks a success reply.
-   A failed save must retain and retry the **same** returned action/submission ID;
-   replaying `Save visit` does not emit another action. Do not announce success
-   merely because the voice module requested saving.
+   A failed save must retain and retry the **same** action/submission ID. The app
+   returns the engine to REVIEW after a failure, allowing correction/reconfirmation
+   or another explicit save using that ID. Do not announce success merely because
+   the voice module requested saving.
 8. On recognition failure, pass the real `SpeechFailure` to
    `processRecognitionFailure`, display its reply, and retain its session.
    Never turn an error into a simulated transcript. After two failed attempts,
@@ -116,10 +115,9 @@ allows the browser to deliver its last final result; `abortListening()` discards
 
 ## Shared-contract boundary (Developer 3)
 
-No changes were made to [contracts.ts](../shared/contracts.ts). `VoiceSession`
-extends `ConversationSession`; `VoiceTurnResult` extends `TurnResult`. Stage,
-clarification, review confirmation, follow-up, and glucose context live in the
-voice extension in [types.ts](./types.ts).
+[contracts.ts](../shared/contracts.ts) includes persisted follow-up and glucose context.
+`VoiceSession` extends `ConversationSession`; `VoiceTurnResult` extends `TurnResult`.
+Stage, clarification, and confirmation state live in [types.ts](./types.ts).
 
 `Language` currently permits `kn-IN` and `en-IN`. The recognition and synthesis
 adapters independently accept `hi-IN` too, without casting Hindi into that shared
@@ -148,8 +146,7 @@ With fictional patient Lakshmi/P102 supplied by the host and clock
 | Yes | Mark full summary confirmed; ask for Save visit |
 | Save visit | Return one save action; wait for app persistence result |
 
-The actual repository seed uses Lakshmamma/p001; examples/tests supply Lakshmi
-explicitly and do not create or insert patients. An exact name match is preferred;
+Both the local and Supabase seeds include Lakshmi/P102. An exact name match is preferred;
 otherwise partial names can return multiple candidates. Speak the unique patient
 ID to disambiguate. Every selection still needs a separate identity confirmation.
 
@@ -161,7 +158,7 @@ Other examples:
 - `BP one hundred twenty over eighty, glucose one hundred ten`
 - `Change BP to 125 by 82`
 - `Change follow-up to 2026-12-04`
-- `Note patient reports tiredness` (stored as an observation utterance)
+- `Note patient reports tiredness` (transient observation utterance; not persisted)
 - `ಹೌದು`, `ಇಲ್ಲ`, `ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ`, `ಉಳಿಸಿ`, `Cancel`, `Retry`
 
 Glucose is explicitly interpreted as mg/dL; unsupported units request clarification
@@ -187,12 +184,9 @@ npm exec vitest -- run --config src/voice/vitest.config.ts
 npm run build
 ```
 
-To integrate into the shared test layout, Developer 3 should move
-[voice.test.ts](./voice.test.ts) into `tests/unit/voice.test.ts`, change its relative
-voice imports to `../../src/voice/...` and its shared import to
-`../../src/shared/contracts`, enable `PARSER_READY` in the existing parser test,
-and replace the corresponding voice todos. The original test configuration only
-discovers `tests/`; the voice config discovers both locations without changing it.
+The root test configuration includes [voice.test.ts](./voice.test.ts) and all tests
+under `tests/`. `npm test` and CI coverage run the integrated suite with no separate
+voice command required. The standalone voice configuration remains available.
 
 | Required scenario | Example | Expected result |
 |---|---|---|

@@ -98,6 +98,7 @@ describe("Supabase visit repository", () => {
       glucose: { value: 110, unit: "mg/dL" },
       glucoseContext: "fasting",
       followUpDate: "2026-12-04",
+      visitNotes: "ಟಿಪ್ಪಣಿ ರೋಗಿಗೆ ದಣಿವು ಇದೆ",
       confirmedAt: "2026-11-28T10:00:00.000Z",
     };
     const saved = await repository.saveVisit(visit);
@@ -112,6 +113,7 @@ describe("Supabase visit repository", () => {
       glucose_value: 110,
       glucose_context: "fasting",
       follow_up_date: "2026-12-04",
+      visit_notes: "ಟಿಪ್ಪಣಿ ರೋಗಿಗೆ ದಣಿವು ಇದೆ",
     });
     expect(await repository.saveVisit(visit)).toEqual(saved);
   });

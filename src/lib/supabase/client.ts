@@ -23,6 +23,7 @@ export interface Database {
           glucose_value: number | null;
           glucose_context: string | null;
           follow_up_date: string | null;
+          visit_notes: string | null;
           client_submission_id: string;
           verified_at: string;
           created_at: string;
@@ -37,6 +38,7 @@ export interface Database {
           glucose_value?: number | null;
           glucose_context?: string | null;
           follow_up_date?: string | null;
+          visit_notes?: string | null;
           client_submission_id: string;
           verified_at: string;
           created_at?: string;

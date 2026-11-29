@@ -7,7 +7,7 @@ const patients = [{ id: "P102", name: "Lakshmi", nameEn: "Lakshmi", village: "By
 const now = "2026-11-29T10:00:00+05:30";
 const turn = (session: VoiceSession, text: string) => processTurn(session, text, patients, now);
 function reviewed() {
-  let session = createSession();
+  let session = createSession("en-IN");
   for (const text of ["Start patient visit", "P102", "Yes", "BP 120/80, sugar 110, fasting, follow-up 2026-12-04", "Yes", "Yes"]) {
     session = turn(session, text).session;
   }

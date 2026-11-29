@@ -163,7 +163,7 @@ h1, h2, p { margin-top: 0; }
 .review-patient p { margin: 0; color: #839087; font-size: 10px; }
 .verified-tag { margin-left: auto; padding: 6px 9px; border-radius: 999px; color: #49805e; background: #e9f4e9; font-size: 9px; font-weight: 700; white-space: nowrap; }
 .review-grid { padding: 16px 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 17px 25px; }
-.review-field { display: grid; gap: 5px; }
+.review-field { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .review-field span { color: #8a9790; font-size: 9px; }
 .review-field strong { color: #32473c; font-size: 12px; font-weight: 700; }
 .confirmation-status { margin: 0 14px 14px; padding: 12px; display: flex; gap: 10px; align-items: center; border: 1px solid #f1e4c4; border-radius: 10px; color: #8a7040; background: #fffbf0; }

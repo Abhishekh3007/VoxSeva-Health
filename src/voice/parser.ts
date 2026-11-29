@@ -6,7 +6,7 @@ const words: Record<string, number> = {
   ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
   seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40,
   fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
-  ಸೊನ್ನೆ: 0, ಒಂದು: 1, ಎರಡು: 2, ಮೂರು: 3, ನಾಲ್ಕು: 4, ಐದು: 5, ಆರು: 6, ಏಳು: 7, ಎಂಟು: 8, ಒಂಬತ್ತು: 9,
+  ಸೊನ್ನೆ: 0, ಸೊನ್ನ: 0, ಶೂನ್ಯ: 0, ಒಂದು: 1, ಎರಡು: 2, ಮೂರು: 3, ನಾಲ್ಕು: 4, ಐದು: 5, ಆರು: 6, ಏಳು: 7, ಎಂಟು: 8, ಒಂಬತ್ತು: 9,
   ಹತ್ತು: 10, ಹನ್ನೊಂದು: 11, ಹನ್ನೆರಡು: 12, ಹದಿಮೂರು: 13, ಹದಿನಾಲ್ಕು: 14, ಹದಿನೈದು: 15,
   ಹದಿನಾರು: 16, ಹದಿನೇಳು: 17, ಹದಿನೆಂಟು: 18, ಹತ್ತೊಂಬತ್ತು: 19, ಇಪ್ಪತ್ತು: 20,
   ಮೂವತ್ತು: 30, ನಲವತ್ತು: 40, ಐವತ್ತು: 50, ಅರವತ್ತು: 60, ಎಪ್ಪತ್ತು: 70, ಎಂಬತ್ತು: 80, ತೊಂಬತ್ತು: 90,
@@ -59,8 +59,8 @@ export function normalizeTranscript(text: string): string {
 }
 
 const NUMBER = "[+-]?\\d+(?:\\.\\d+)?";
-const correction = /\b(change|correct|replace|update|set)\b|ಬದಲಿಸಿ|ತಿದ್ದಿ/;
-const contextPattern = /\b(fasting|random|after (?:food|meal|meals)|post[ -]?(?:meal|prandial))\b|ಖಾಲಿ ಹೊಟ್ಟೆ|ಊಟದ ನಂತರ|ಯಾದೃಚ್ಛಿಕ/g;
+const correction = /\b(change|correct|replace|update|set)\b|ಬದಲಿಸಿ|ತಿದ್ದಿ|ಮಾಡು/;
+const contextPattern = /\b(fasting|random|after (?:food|meal|meals)|post[ -]?(?:meal|prandial))\b|ಖಾಲಿ ಹೊಟ್ಟೆ|ಊಟದ ನಂತರ|ಯಾದೃಚ್ಛಿಕ|ರ್ಯಾಂಡಮ್|ರ್ಯಾಂಡಂ/g;
 
 function hasExtraNumber(text: string, end: number): boolean {
   const tail = text.slice(end);
@@ -75,17 +75,21 @@ export function parseUtterance(raw: string): ParsedUtterance {
   const mention = (field: Field) => { if (!parsed.mentioned.includes(field)) parsed.mentioned.push(field); };
   if (!text || text.length > 10_000) return parsed;
   const clean = text.replace(/[.!?,।]+$/g, "").trim();
+  // Explicit notes stay unstructured, even when they mention medicines or glucose.
+  if (/^(?:note|observation|observations|ಟಿಪ್ಪಣಿ|ಗಮನಿಸಿ)\s*[: ]\s*\S/u.test(text)) {
+    return { ...parsed, intent: "record_visit", observations: raw.trim() };
+  }
   if (/^(?:please )?(?:cancel(?: visit)?|stop|abort|ರದ್ದು(?: ಮಾಡಿ)?)$/.test(clean)) parsed.intent = "cancel";
   else if (/^(?:retry|try again|repeat|ಮತ್ತೆ(?: ಹೇಳಿ)?)$/.test(clean)) parsed.intent = "retry";
   else if (/^(?:(?:yes|yeah|correct|confirm|ಹೌದು|ಸರಿ)(?:[ ,]+|$))+$/.test(clean)) parsed.intent = "yes";
   else if (/^(?:no|nope|incorrect|ಅಲ್ಲ|ಇಲ್ಲ)(?:[ ,]+(?:wrong|incorrect|ಅಲ್ಲ))?$/.test(clean)) parsed.intent = "no";
-  else if (/^(?:please )?(?:save(?: (?:the |this )?visit)?|confirm and save|ಭೇಟಿ ಉಳಿಸಿ|ಉಳಿಸಿ)$/.test(clean)) parsed.intent = "save_visit";
+  else if (/^(?:please )?(?:save(?: (?:the |this )?visit)?|confirm and save|ಭೇಟಿ ಉಳಿಸಿ|ಭೇಟಿಯ ವಿವರಗಳನ್ನು ಉಳಿಸಿ|ಉಳಿಸಿ)$/.test(clean)) parsed.intent = "save_visit";
   else if (/^(?:please )?(?:start|begin|new)(?: (?:a|new))? (?:patient )?visit$|^(?:ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ|ಹೊಸ ಭೇಟಿ)$/.test(clean)) parsed.intent = "start_visit";
 
   const pressure = [...text.matchAll(/\bbp\b/g)];
   if (pressure.length) {
     mention("bp");
-    const match = new RegExp(`\\bbp\\s*(?:(?:is|was|to|of|at)\\s*)?(${NUMBER})\\s*(?:/|by|over|ಮೇಲೆ)\\s*(${NUMBER})(?!\\d|\\.\\d)`).exec(text);
+    const match = new RegExp(`\\bbp\\s*(?:(?:is|was|to|of|at)\\s*)?(${NUMBER})\\s*(?:/|by|over|ಮೇಲೆ|ಬೈ)\\s*(${NUMBER})(?!\\d|\\.\\d)`).exec(text);
     if (pressure.length !== 1 || !match || /\b(?:or|maybe|about|approximately)\b|ಅಥವಾ/.test(text)) {
       parsed.issues.bp = "Please repeat both blood pressure numbers, for example BP 120 by 80.";
     } else {
@@ -111,7 +115,7 @@ export function parseUtterance(raw: string): ParsedUtterance {
   const contexts = [...text.matchAll(contextPattern)].map(m => m[0]);
   if (contexts.length) {
     mention("glucoseContext");
-    const choices = new Set(contexts.map(c => /fasting|ಖಾಲಿ/.test(c) ? "fasting" as const : /random|ಯಾದೃಚ್ಛಿಕ/.test(c) ? "random" as const : "after-food" as const));
+    const choices = new Set(contexts.map(c => /fasting|ಖಾಲಿ/.test(c) ? "fasting" as const : /random|ಯಾದೃಚ್ಛಿಕ|ರ್ಯಾಂಡಮ್|ರ್ಯಾಂಡಂ/.test(c) ? "random" as const : "after-food" as const));
     if (choices.size !== 1 || /\b(?:not|no)\b|ಅಲ್ಲ/.test(text)) parsed.issues.glucoseContext = "Was the sugar reading fasting, random, or after food?";
     else parsed.glucoseContext = [...choices][0];
   }
@@ -138,7 +142,7 @@ export function parseUtterance(raw: string): ParsedUtterance {
     }
     parsed.intent = correction.test(text) ? "correct_value" : "record_visit";
     parsed.observations = raw.trim();
-  } else if (/^(?:note|observation|observations)\s*[: ]\s*\S/.test(text)) {
+  } else if (/^(?:note|observation|observations|ಟಿಪ್ಪಣಿ|ಗಮನಿಸಿ)\s*[: ]\s*\S/.test(text)) {
     parsed.intent = "record_visit";
     parsed.observations = raw.trim();
   } else if (parsed.intent === "unknown") {
@@ -149,4 +153,14 @@ export function parseUtterance(raw: string): ParsedUtterance {
     }
   }
   return parsed;
+}
+
+/** Exact internal demo ID only. Never fuzzy-match an ID to another patient. */
+export function parsePatientId(raw: string): { id?: string; ambiguous: boolean } {
+  const text = normalizeTranscript(raw).replace(/[.!?,]+$/g, "").trim();
+  const body = text.replace(/^(?:patient\s*(?:id)?|ರೋಗಿಯ\s*ಐಡಿ|ರೋಗಿ\s*ಐಡಿ)\s*[:：]?\s*/u, "")
+    .replace(/^(?:ಪಿ|ಪೀ)\s*/u, "p ");
+  const match = /^p\s*(\d{3})$/i.exec(body);
+  if (match) return { id: "P" + match[1], ambiguous: false };
+  return { ambiguous: /^(?:p(?:\s|\d|$)|ಪಿ|ಪೀ)|patient\s*id|ಐಡಿ/u.test(body) || /patient\s*id|ಐಡಿ/u.test(text) };
 }

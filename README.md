@@ -5,6 +5,16 @@ Hackathon. Community health workers can identify a fictional patient, dictate a 
 in English or Kannada, review the extracted measurements and follow-up date, and confirm
 before saving. This is a fictional-data prototype, not a production healthcare product.
 
+Kannada (`kn-IN`) is the default conversation and interface language; English is
+selectable before a visit. Patient IDs are internal fictional demo identifiers,
+not government IDs. There is no government portal integration or patient registration.
+
+**Speech availability:** recognition requests `kn-IN`, but accuracy and mixed-language
+audio require testing on the actual device. The app detects installed Kannada TTS
+voices, including voices loaded asynchronously. Without one, it explicitly shows
+Kannada text only and never substitutes English audio. The current development
+browser has English voices only; real Kannada microphone/TTS validation is outstanding.
+
 ## Run locally
 
 Requires Node 20.19 or later.
@@ -43,6 +53,30 @@ a rebuild. `PORT` changes the Compose host port (default `3000`).
 
 ## Complete a visit
 
+The default Kannada path uses one microphone tap for each response:
+
+1. Press **ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ**, then say `ರೋಗಿಯ ಐಡಿ ಪಿ ಒಂದು ಸೊನ್ನೆ ಎರಡು`.
+   `P102`, `P one zero two`, and `Patient ID P 102` also normalize to the exact P102.
+   Unclear or multiple IDs require a retry; no fuzzy ID substitution occurs.
+2. Verify Lakshmi / P102 / Byrasandra and say `ಹೌದು`.
+3. Say `ಬಿಪಿ ನೂರ ಇಪ್ಪತ್ತು ಬೈ ಎಂಬತ್ತು, ಶುಗರ್ ನೂರ ಹತ್ತು, ಮುಂದಿನ ಭೇಟಿ ಶುಕ್ರವಾರ`.
+4. Answer the glucose-context question with `ರ್ಯಾಂಡಮ್`, then confirm the displayed
+   exact follow-up date with `ಹೌದು`. Weekdays resolve relative to the current IST date;
+   a same-day weekday requires clarification.
+5. Add observations with `ಟಿಪ್ಪಣಿ ರೋಗಿಗೆ ದಣಿವು ಇದೆ`. Notes are unstructured worker
+   observations, shown and read back for review, then persisted with the visit.
+   Keep extra observations in separate comma/semicolon clauses or start a new turn
+   with `ಟಿಪ್ಪಣಿ` / `Note`. Extra words embedded inside a measurement clause are not
+   saved as notes; the assistant explicitly asks that these be repeated as a note.
+6. Correct with `ಶುಗರ್ ನೂರ ಹದಿನೈದು ಮಾಡು`, confirm the revised summary with `ಹೌದು`,
+   then say `ಭೇಟಿಯ ವಿವರಗಳನ್ನು ಉಳಿಸಿ`.
+
+These are verified transcript/parser examples, not a claim of tested audio accuracy.
+Notes are limited to 10,000 characters per visit. An over-limit addition is explicitly
+rejected, preserves earlier notes, and requires a shorter retry before confirmation.
+
+For English, select **English** before beginning:
+
 Click **Begin visit**, then use one microphone tap for each spoken response. The
 manual response box sends the same commands through the same voice state machine.
 
@@ -71,9 +105,11 @@ memory and are not restored after closing or refreshing the page.
    to `https://<project-ref>.supabase.co/auth/v1/callback`.
 3. In **Authentication → URL Configuration**, add your app URLs (for example
    `http://localhost:5173` and the deployed origin) to the allowed redirect URLs.
-4. In the SQL Editor, apply both migrations in timestamp order:
+4. In the SQL Editor, apply all migrations in timestamp order:
    [`20261128000000_voxseva_visits.sql`](supabase/migrations/20261128000000_voxseva_visits.sql),
-   then [`20261128142000_require_worker_accounts.sql`](supabase/migrations/20261128142000_require_worker_accounts.sql).
+   then [`20261128142000_require_worker_accounts.sql`](supabase/migrations/20261128142000_require_worker_accounts.sql),
+   then [`20261129000000_preserve_visit_notes.sql`](supabase/migrations/20261129000000_preserve_visit_notes.sql).
+   The last migration adds nullable `visit_notes` without rewriting or deleting visits.
 5. Run [`supabase/seed.sql`](supabase/seed.sql) to load the three fictional patients,
    including Lakshmi (`P102`).
 6. Copy the project URL and the browser-safe **publishable** key from the Supabase
@@ -114,7 +150,8 @@ Local visits remain in IndexedDB and are not uploaded when you switch modes.
 | Local Demo Mode | Browser IndexedDB | No account |
 | Supabase Connected Mode | Supabase PostgreSQL | Worker email/password or Google account |
 
-Only structured, confirmed visit data is saved. The app does not store raw audio.
+Structured measurements and reviewed, confirmed unstructured visit notes are saved.
+The app does not store raw audio.
 Use fictional data only. This hackathon prototype has not been assessed for clinical,
 regulatory, or production use.
 

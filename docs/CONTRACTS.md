@@ -51,6 +51,10 @@ truth for the shared interfaces used by the integrated modules.
 - The app selects Supabase when settings are present; errors are surfaced and never
   silently switch to IndexedDB. Local mode is an explicit user choice after a failure.
 - Keep Row Level Security on. Use only the publishable key in the app.
+- Optional `VisitDraft.visitNotes` is reviewed unstructured text, limited to 10,000
+  characters. It participates in the confirmation snapshot. `validateVisit` preserves
+  it; IndexedDB stores it on the visit object and Supabase maps it to `visit_notes`.
+  Old visits without notes remain valid. Never store raw audio.
 
 ## Demo storage
 
@@ -66,6 +70,8 @@ from the mode control. Saved visits use IndexedDB; unconfirmed drafts remain in 
 tables, checks, duplicate-submission constraint, grants, and row-level policies.
 `supabase/migrations/20261128142000_require_worker_accounts.sql` tightens visit policies
 to reject anonymous Auth identities as well as enforce the visit owner.
+`supabase/migrations/20261129000000_preserve_visit_notes.sql` adds the nullable
+`visit_notes` column and length constraint without deleting existing records.
 `supabase/seed.sql` inserts the three fictional patient rows. Connected mode requires
 an authenticated worker account: email/password (minimum eight characters) or Google
 OAuth. Configure both providers and the app's allowed redirect URLs in Supabase Auth.

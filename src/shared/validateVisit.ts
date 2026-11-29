@@ -75,6 +75,10 @@ export function validateVisit(input: unknown): ConfirmedVisit {
   }
 
   const glucoseContext = input.glucoseContext;
+  const visitNotes = input.visitNotes;
+  if (visitNotes !== undefined && (typeof visitNotes !== "string" || visitNotes.length > 10000)) {
+    throw new Error("visitNotes must be text of at most 10000 characters");
+  }
   if (glucoseContext !== undefined && !isGlucoseContext(glucoseContext)) {
     throw new Error("glucoseContext must be fasting, random, or after-food");
   }
@@ -88,6 +92,7 @@ export function validateVisit(input: unknown): ConfirmedVisit {
     patientId,
     visitDate,
     confirmedAt,
+    ...(visitNotes?.trim() ? { visitNotes: visitNotes.trim() } : {}),
     ...(pressure ? { bp: pressure } : {}),
     ...(sugar ? { glucose: sugar } : {}),
     ...(glucoseContext ? { glucoseContext } : {}),

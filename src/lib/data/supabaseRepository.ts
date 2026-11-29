@@ -27,6 +27,7 @@ function toVisit(row: VisitRow): Visit {
       ? { glucoseContext: row.glucose_context }
       : {}),
     ...(row.follow_up_date ? { followUpDate: row.follow_up_date } : {}),
+    ...(row.visit_notes ? { visitNotes: row.visit_notes } : {}),
     confirmedAt: row.verified_at,
     savedAt: row.created_at,
   };
@@ -109,6 +110,7 @@ export function createSupabaseVisitRepository(client: SupabaseClient<Database> |
           glucose_value: visit.glucose?.value ?? null,
           glucose_context: visit.glucoseContext ?? null,
           follow_up_date: visit.followUpDate ?? null,
+          visit_notes: visit.visitNotes ?? null,
           client_submission_id: visit.submissionId,
           verified_at: visit.confirmedAt,
         })

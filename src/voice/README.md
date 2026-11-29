@@ -61,8 +61,10 @@ custom coordinator, pass that exact instance to both factories.
    final explicit save confirmation, after a separate read-back `Yes`.
 6. Follow-up date and glucose context are in the shared visit contract and the save
    action's visit, and both repositories persist them. The React app also forwards
-   their metadata values explicitly. `metadata.observations` is a transient utterance
-   log, including corrections, and is not saved. Structured values are authoritative.
+   their metadata values explicitly. Reviewed unstructured observations are in
+   `visit.visitNotes` and persist in both repositories. `metadata.observations` mirrors
+   accepted note additions; consumers should persist `visit`, not reconstruct it from
+   metadata. Superseded measurement dictation is not appended to notes.
 7. The reducer ends at `SAVE_REQUESTED` (`status: "processing"`). Only the app
    sets `status: "saved"` after persistence succeeds and speaks a success reply.
    A failed save must retain and retry the **same** action/submission ID. The app

@@ -337,6 +337,15 @@ describe("browser adapters (simulated engines, not live microphone recordings)",
     expect(result).toMatchObject({ status: "spoken", text: "Yes", fallback: true, locale: "en-IN" });
     expect(selectVoice([englishVoice], "kn-IN")).toBeUndefined();
   });
+  it("selects an installed Kannada voice and passes Kannada text unchanged (simulated synthesis)", async () => {
+    const mock = fakeSpeaker();
+    const kannadaVoice = { lang: "kn-IN", name: "Kannada test voice" } as SpeechSynthesisVoice;
+    mock.synthesis.getVoices = () => [englishVoice, kannadaVoice];
+    const speaker = createSpeaker(mock.environment, createAudioCoordinator());
+    const result = await speaker.speak("ರೋಗಿಯ ಐಡಿ ಹೇಳಿ", { locale: "kn-IN" });
+    expect(result).toMatchObject({ status: "spoken", locale: "kn-IN", fallback: false });
+    expect(mock.speak.mock.calls[0][0]).toMatchObject({ text: "ರೋಗಿಯ ಐಡಿ ಹೇಳಿ", voice: kannadaVoice, lang: "kn-IN" });
+  });
   it("cancels speech even when the browser emits no cancellation event", async () => {
     const coordinator = createAudioCoordinator();
     const mock = fakeSpeaker();

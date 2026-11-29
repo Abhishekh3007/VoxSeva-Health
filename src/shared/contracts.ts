@@ -30,6 +30,8 @@ export interface VisitDraft {
   glucose?: Glucose;
   glucoseContext?: GlucoseContext;
   followUpDate?: string;
+  /** Confirmed unstructured observations; never raw audio. */
+  visitNotes?: string;
 }
 
 /** A draft the health worker reviewed and confirmed. Only this can be saved. */

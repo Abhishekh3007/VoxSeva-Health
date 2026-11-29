@@ -38,13 +38,14 @@ export interface VoiceState {
   awaiting?: Field | "followUpConfirmation";
   failedAttempts: number;
   observations: string[];
+  notesIssue?: boolean;
 }
 
 export interface VoiceSession extends ConversationSession { voice: VoiceState }
 export interface SaveAction {
   type: "SAVE_VISIT";
   visit: ConfirmedVisit;
-  // Structured context/date also travel in visit; observations remain transient.
+  // Structured context/date and reviewed notes also travel in visit.
   metadata: { glucoseContext: GlucoseContext; followUpDate: string; observations: string[] };
 }
 export interface VoiceTurnResult extends TurnResult {

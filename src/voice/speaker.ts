@@ -32,6 +32,12 @@ export function selectVoice(voices: readonly SpeechSynthesisVoice[], locale: str
     voices.find(v => v.lang.toLowerCase().split(/[-_]/)[0] === lower.split("-")[0]);
 }
 
+/** Availability only; this does not prove audible playback on a physical device. */
+export function getVoiceCapability(locale: string): boolean {
+  const environment = browserEnvironment();
+  return !!environment && !!selectVoice(environment.synthesis.getVoices(), locale);
+}
+
 async function availableVoices(environment: SpeakerEnvironment): Promise<SpeechSynthesisVoice[]> {
   const voices = environment.synthesis.getVoices();
   if (voices.length) return voices;
@@ -76,9 +82,10 @@ export function createSpeaker(environment?: SpeakerEnvironment, coordinator: Aud
       stopSpeaking();
       const token = generation;
       const locale = options.locale ?? "en-IN";
+      const message = (english: string, kannada: string) => locale === "kn-IN" ? kannada : english;
       const base = { text, locale, fallback: false };
       const env = environment ?? browserEnvironment();
-      if (!env || !text.trim()) return { ...base, status: "text-only", message: "Speech synthesis is unavailable or the response is empty. Display the text response." };
+      if (!env || !text.trim()) return { ...base, status: "text-only", message: message("Speech synthesis is unavailable or the response is empty. Display the text response.", "ಧ್ವನಿ ಓದುವ ಸೌಲಭ್ಯ ಲಭ್ಯವಿಲ್ಲ ಅಥವಾ ಉತ್ತರ ಖಾಲಿಯಾಗಿದೆ. ಪರದೆಯ ಉತ್ತರವನ್ನು ಓದಿ.") };
       activeEnvironment = env;
       notify = options.onStateChange;
       cancelResult = { ...base, status: "cancelled" };
@@ -102,7 +109,7 @@ export function createSpeaker(environment?: SpeakerEnvironment, coordinator: Aud
               if (voice) { fallback = true; spokenText = options.englishFallbackText; }
             }
             if (!voice) {
-              finish({ ...base, status: "text-only", message: `No ${locale} voice is available. Display the text response or provide an English fallback with an installed English voice.` });
+              finish({ ...base, status: "text-only", message: message(`No ${locale} voice is available. Install a matching voice or read the text response.`, "ಈ ಸಾಧನದಲ್ಲಿ ಕನ್ನಡ ಧ್ವನಿ ಲಭ್ಯವಿಲ್ಲ. ಹೊಂದುವ ಕನ್ನಡ ಧ್ವನಿಯನ್ನು ಸ್ಥಾಪಿಸಿ ಅಥವಾ ಹೊಂದುವ ಸಾಧನ ಬಳಸಿ. ಈಗ ಉತ್ತರವನ್ನು ಪರದೆಯಲ್ಲಿ ಓದಿ.") });
               return;
             }
             const utterance = env.createUtterance(spokenText);
@@ -113,18 +120,18 @@ export function createSpeaker(environment?: SpeakerEnvironment, coordinator: Aud
             utterance.onstart = () => { if (token === generation) notify?.("speaking"); };
             utterance.onend = () => { if (token === generation) finish({ ...result, status: "spoken" }); };
             utterance.onerror = event => {
-              if (token === generation) finish({ ...result, status: "error", message: `Speech synthesis failed (${event.error}). Display the text response.` });
+              if (token === generation) finish({ ...result, status: "error", message: message(`Speech synthesis failed (${event.error}). Display the text response.`, "ಉತ್ತರವನ್ನು ಧ್ವನಿಯಲ್ಲಿ ಓದಲು ಆಗಲಿಲ್ಲ. ಪರದೆಯ ಉತ್ತರವನ್ನು ಓದಿ ಮತ್ತು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.") });
             };
             // Broken browser synthesis implementations occasionally omit end events.
             watchdog = setTimeout(() => {
               if (token === generation) {
                 env.synthesis.cancel();
-                finish({ ...result, status: "error", message: "Speech synthesis timed out. Display the text response." });
+                finish({ ...result, status: "error", message: message("Speech synthesis timed out. Display the text response.", "ಧ್ವನಿ ಓದುವ ಸಮಯ ಮೀರಿದೆ. ಪರದೆಯ ಉತ್ತರವನ್ನು ಓದಿ ಮತ್ತು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.") });
               }
             }, Math.max(15_000, spokenText.length * 160));
             env.synthesis.speak(utterance);
           } catch {
-            if (token === generation) finish({ ...base, status: "error", message: "Audio could not be started safely. Display the text response and use typed input." });
+            if (token === generation) finish({ ...base, status: "error", message: message("Audio could not be started safely. Display the text response and use typed input.", "ಮೈಕ್ರೊಫೋನ್ ನಿಲ್ಲದ ಕಾರಣ ಧ್ವನಿ ಪ್ರಾರಂಭಿಸಲು ಆಗಲಿಲ್ಲ. ಪರದೆಯ ಉತ್ತರವನ್ನು ಓದಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.") });
             else localRelease?.();
           }
         })();

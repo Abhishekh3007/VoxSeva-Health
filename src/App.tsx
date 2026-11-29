@@ -6,8 +6,10 @@ import { supabaseClient as defaultSupabaseClient } from "./lib/supabase/client";
 import { createSession, processRecognitionFailure, processTurn } from "./voice/conversation";
 import type { VoiceSession } from "./voice/types";
 import { createSpeechController, detectMicrophoneCapability, type SpeechController } from "./voice/speech";
-import { speak, stopSpeaking } from "./voice/speaker";
+import { getVoiceCapability, speak, stopSpeaking } from "./voice/speaker";
 import "./styles/app.css";
+import { translate } from "./shared/localization";
+import type { Language } from "./shared/contracts";
 
 type Screen = "welcome" | "patient" | "capture" | "review" | "success";
 const MODE_PREFERENCE = "voxseva.persistenceMode";
@@ -23,9 +25,9 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
 
-function asDate(value?: string): string {
-  if (!value) return "Not recorded";
-  return new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, {
+function asDate(value?: string, language: Language = "en-IN"): string {
+  if (!value) return translate(language, "Not recorded");
+  return new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString(language, {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -57,9 +59,10 @@ export default function App({ repository: initialRepository, localRepository, no
   const [patients, setPatients] = useState<Patient[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
   const [screen, setScreen] = useState<Screen>("welcome");
-  const [language, setLanguage] = useState<"en-IN" | "kn-IN">("en-IN");
-  const [session, setSession] = useState<VoiceSession>(() => createSession("en-IN"));
-  const [reply, setReply] = useState("Your visit notes stay private and are saved only after review.");
+  const [language, setLanguage] = useState<"en-IN" | "kn-IN">("kn-IN");
+  const t = (text: string) => translate(language, text);
+  const [session, setSession] = useState<VoiceSession>(() => createSession("kn-IN"));
+  const [reply, setReply] = useState("ಪರಿಶೀಲಿಸಿ ದೃಢಪಡಿಸಿದ ಬಳಿಕವೇ ಭೇಟಿಯ ವಿವರಗಳು ಉಳಿಯುತ್ತವೆ.");
   const [transcript, setTranscript] = useState("");
   const [typedTurn, setTypedTurn] = useState("");
   const [patientQuery, setPatientQuery] = useState("");
@@ -72,6 +75,13 @@ export default function App({ repository: initialRepository, localRepository, no
   const [speechState, setSpeechState] = useState("idle");
   const [speechNotice, setSpeechNotice] = useState("");
   const [speaking, setSpeaking] = useState(false);
+  const [voiceAvailable, setVoiceAvailable] = useState(false);
+  useEffect(() => {
+    const update = () => setVoiceAvailable(getVoiceCapability(language));
+    update();
+    window.speechSynthesis?.addEventListener("voiceschanged", update);
+    return () => window.speechSynthesis?.removeEventListener("voiceschanged", update);
+  }, [language]);
   const sessionRef = useRef(session);
   const patientsRef = useRef(patients);
   const saveInFlight = useRef(false);
@@ -233,8 +243,8 @@ export default function App({ repository: initialRepository, localRepository, no
       sessionRef.current = savedSession;
       setSession(savedSession);
       setScreen("success");
-      setReply("Visit Saved Successfully");
-      sayReply("Visit Saved Successfully");
+      setReply(t("Visit Saved Successfully"));
+      sayReply(t("Visit Saved Successfully"));
       void access.repository.listVisits().then((rows) => {
         if (isCurrentAccess()) setVisits(rows);
       }).catch((refreshError: unknown) => {
@@ -250,7 +260,9 @@ export default function App({ repository: initialRepository, localRepository, no
       sessionRef.current = retrySession;
       setSession(retrySession);
       setScreen("review");
-      setReply("Saving was not confirmed. Retry the same visit, or make a correction and confirm again.");
+      const failureReply = language === "kn-IN" ? "ಉಳಿಸಲು ಆಗಲಿಲ್ಲ. ಇದೇ ಭೇಟಿಯನ್ನು ಮತ್ತೆ ಉಳಿಸಿ ಅಥವಾ ತಿದ್ದುಪಡಿ ಮಾಡಿ ಮತ್ತೆ ದೃಢಪಡಿಸಿ." : "Saving was not confirmed. Retry the same visit, or make a correction and confirm again.";
+      setReply(failureReply);
+      sayReply(failureReply);
     } finally {
       saveInFlight.current = false;
       setBusy(false);
@@ -296,7 +308,7 @@ export default function App({ repository: initialRepository, localRepository, no
     if (saveInFlight.current) return;
     const controller = speechController.current;
     if (!controller) {
-      setSpeechNotice("The microphone is not ready yet. Please try again.");
+      setSpeechNotice(language === "kn-IN" ? "ಮೈಕ್ರೊಫೋನ್ ಇನ್ನೂ ಸಿದ್ಧವಾಗಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ." : "The microphone is not ready yet. Please try again.");
       return;
     }
     if (speechState === "listening" || speechState === "starting") {
@@ -314,11 +326,11 @@ export default function App({ repository: initialRepository, localRepository, no
         sessionRef.current = result.session;
         setSession(result.session);
         setReply(result.reply);
-        setSpeechNotice(problem.message);
+        setSpeechNotice(result.reply);
       },
     });
     if (!started && controller.getState().error) {
-      setSpeechNotice(controller.getState().error!.message);
+      setSpeechNotice(processRecognitionFailure(sessionRef.current, controller.getState().error!.code).reply);
     }
   };
 
@@ -352,7 +364,7 @@ export default function App({ repository: initialRepository, localRepository, no
     setSavedVisit(null);
     setPendingVisit(null);
     setError("");
-    setReply(nextRepository.mode === "demo" ? "Local Demo Mode is active. Visits are stored in this browser." : "Supabase Connected Mode is active.");
+    setReply(language === "kn-IN" ? nextRepository.mode === "demo" ? "ಸ್ಥಳೀಯ ಡೆಮೊ ಸಿದ್ಧವಾಗಿದೆ. ಭೇಟಿಗಳು ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಉಳಿಯುತ್ತವೆ." : "ಸುಪಾಬೇಸ್ ಸಂಪರ್ಕಿತ ಮೋಡ್ ಸಿದ್ಧವಾಗಿದೆ." : nextRepository.mode === "demo" ? "Local Demo Mode is active. Visits are stored in this browser." : "Supabase Connected Mode is active.");
   };
   const changeRepository = () => { if (localRepository) chooseRepository(localRepository); };
 
@@ -376,7 +388,7 @@ export default function App({ repository: initialRepository, localRepository, no
 
   const confirmSelectedPatient = (patient: Patient) => {
     if (sessionRef.current.voice.stage === "PATIENT_SELECTION") {
-      applyTurn(patient.nameEn, false, true);
+      applyTurn(patient.id, false, true);
       return;
     }
     applyTurn("Yes", false, true);
@@ -387,7 +399,7 @@ export default function App({ repository: initialRepository, localRepository, no
       applyTurn("Yes", false, true);
       return;
     }
-    applyTurn("Save visit");
+    applyTurn(t("Save visit"));
   };
 
   const openSavedVisit = async (id: string) => {
@@ -401,6 +413,7 @@ export default function App({ repository: initialRepository, localRepository, no
       if (access.repository !== accessRef.current.repository || access.userId !== accessRef.current.userId) return;
       if (!visit) throw new Error("That saved visit could not be found.");
       setSavedVisit(visit);
+      setReply(t("Visit Saved Successfully"));
       setScreen("success");
     } catch (loadError) {
       setError(messageOf(loadError));
@@ -418,33 +431,33 @@ export default function App({ repository: initialRepository, localRepository, no
   const selectedPatient = patients.find((patient) => patient.id === session.draft.patientId);
   const isListening = speechState === "listening" || speechState === "starting";
   const isLocalMode = repository.mode === "demo";
-  const storageLabel = isLocalMode ? "Local Demo Mode" : "Supabase Connected Mode";
-  const modeNotice = isLocalMode ? "Visits are saved privately in this browser." : notice;
+  const storageLabel = isLocalMode ? t("Local Demo Mode") : t("Supabase Connected Mode");
+  const modeNotice = isLocalMode ? t("Visits are saved privately in this browser.") : notice;
   const isReviewConfirmed = session.voice.reviewConfirmed;
 
   if (repository.mode === "supabase" && !authReady) {
-    return <main className="auth-page"><p className="loading-line" role="status">Checking your secure sign-in…</p></main>;
+    return <main className="auth-page"><p className="loading-line" role="status">{t("Checking your secure sign-in…")}</p></main>;
   }
   if (repository.mode === "supabase" && !authSession) {
     return <AuthScreen client={supabaseClient} configurationError={authError || undefined} onUseLocalDemo={localRepository ? changeRepository : undefined} />;
   }
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" lang={language}>
       <header className="topbar">
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); goHome(); }} aria-label="VoxSeva Health home">
           <span className="brand-mark" aria-hidden="true">v</span>
-          <span><strong>VoxSeva</strong><small>community health</small></span>
+          <span><strong>VoxSeva</strong><small>{t("community health")}</small></span>
         </a>
         <div className="topbar-actions">
           <span className={`storage-badge ${isLocalMode ? "storage-local" : "storage-connected"}`}>
             <span className="status-dot" aria-hidden="true" />{storageLabel}
           </span>
-          {isLocalMode && initialRepository.mode === "supabase" && <button type="button" className="signout-button" disabled={busy} onClick={() => chooseRepository(initialRepository)}>Use Supabase Connected Mode</button>}
+          {isLocalMode && initialRepository.mode === "supabase" && <button type="button" className="signout-button" disabled={busy} onClick={() => chooseRepository(initialRepository)}>{t("Use Supabase Connected Mode")}</button>}
           {authSession && (
             <>
               <span className="account-email">{authSession.user.email ?? "Asha worker"}</span>
-              <button type="button" className="signout-button" onClick={() => void signOut()} disabled={busy}>Sign out</button>
+              <button type="button" className="signout-button" onClick={() => void signOut()} disabled={busy}>{t("Sign out")}</button>
             </>
           )}
         </div>
@@ -452,44 +465,52 @@ export default function App({ repository: initialRepository, localRepository, no
 
       <div className="content-wrap">
         <div className="chat-page-heading">
-          <div><span className="eyebrow">SCALER × WISPR HEALTH PROTOTYPE</span><h1>Your voice visit workspace</h1></div>
+          <div><span className="eyebrow">SCALER × WISPR HEALTH PROTOTYPE</span><h1>{t("Your voice visit workspace")}</h1></div>
           <label className="chat-language">
-            <span>Language</span>
+            <span>{t("Language")}</span>
             <select value={language} disabled={session.voice.stage !== "IDLE"} onChange={(event) => {
               const next = event.target.value as "en-IN" | "kn-IN";
               setLanguage(next);
-              if (session.voice.stage === "IDLE") setSession(createSession(next));
+              if (session.voice.stage === "IDLE") {
+                const nextSession = createSession(next);
+                sessionRef.current = nextSession;
+                setSession(nextSession);
+              }
             }}>
               <option value="en-IN">English</option>
               <option value="kn-IN">ಕನ್ನಡ · Kannada</option>
             </select>
           </label>
         </div>
-        <p className="privacy-note"><span aria-hidden="true">⌑</span> Fictional data only · Voice recordings are never stored</p>
+        <p className="privacy-note"><span aria-hidden="true">⌑</span> {t("Fictional data only · Voice recordings are never stored")}</p>
 
         {error && (
           <div className="alert alert-error" role="alert">
-            <div><strong>We couldn’t complete that request.</strong><p>{error}</p></div>
+            <div><strong>{t("We couldn’t complete that request.")}</strong><p>{language === "kn-IN" ? "ದಾಖಲೆ ಉಳಿದಿದೆ ಎಂದು ದೃಢಪಡಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ ಅಥವಾ ಮಾಹಿತಿ ತರಲು ಆಗಲಿಲ್ಲ. ಸಂಪರ್ಕ ಮತ್ತು ಖಾತೆಯ ಪ್ರವೇಶ ಪರಿಶೀಲಿಸಿ, ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ. ವಿವರಗಳನ್ನು ತಿದ್ದಿದರೆ ಮತ್ತೆ ದೃಢಪಡಿಸಿ." : error}</p>{language === "kn-IN" && <details><summary>ದೋಷದ ತಾಂತ್ರಿಕ ವಿವರಗಳು</summary><p>{error}</p></details>}</div>
             {repository.mode === "supabase" && localRepository && (
-              <button className="button button-outline alert-action" onClick={changeRepository}>Choose Local Demo Mode</button>
+              <button className="button button-outline alert-action" onClick={changeRepository}>{t("Choose Local Demo Mode")}</button>
             )}
           </div>
         )}
-        {loading && <p className="loading-line" role="status">Loading fictional patients and saved visits…</p>}
+        {loading && <p className="loading-line" role="status">{t("Loading fictional patients and saved visits…")}</p>}
         {!loading && patients.length === 0 && !error && (
-          <div className="alert alert-error" role="alert">No patient profiles are available in this storage mode.</div>
+          <div className="alert alert-error" role="alert">{t("No patient profiles are available in this storage mode.")}</div>
         )}
 
+        <p className="inline-notice" role="status">{language === "kn-IN"
+          ? voiceAvailable ? "ಈ ಸಾಧನದಲ್ಲಿ ಕನ್ನಡ ಧ್ವನಿ ಲಭ್ಯವಿದೆ. ನಿಜವಾದ ಧ್ವನಿ ಪರೀಕ್ಷೆ ಮಾಡಲು ಸಹಾಯಕನ ಉತ್ತರ ಕೇಳಿ." : "ಈ ಸಾಧನದಲ್ಲಿ ಕನ್ನಡ ಧ್ವನಿ ಲಭ್ಯವಿಲ್ಲ. ಕನ್ನಡ ಧ್ವನಿಯನ್ನು ಸ್ಥಾಪಿಸಿ ಅಥವಾ ಹೊಂದುವ ಸಾಧನ ಬಳಸಿ. ಈಗ ಉತ್ತರಗಳು ಪಠ್ಯವಾಗಿ ಮಾತ್ರ ಕಾಣಿಸುತ್ತವೆ."
+          : voiceAvailable ? "An English voice is available on this device." : "No matching English voice is installed. Replies are text only."}</p>
+        {!capability.supported && <p className="inline-notice">{language === "kn-IN" ? "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಲಭ್ಯವಿಲ್ಲ. ಸುರಕ್ಷಿತ ಸಂಪರ್ಕವಿರುವ ಬೆಂಬಲಿತ ಬ್ರೌಸರ್ ಬಳಸಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ." : capability.message}</p>}
         <section className="chat-workspace" aria-labelledby="workspace-title">
           <div className="chat-workspace-header">
             <div className="assistant-avatar" aria-hidden="true">✦</div>
-            <div><span className="eyebrow green-eyebrow">VOICE ASSISTANT</span><h2 id="workspace-title">VoxSeva Visit Assistant</h2><p>Speak naturally. Review every detail before saving.</p></div>
-            <span className={`assistant-status ${isListening ? "assistant-status-live" : ""}`}><i />{isListening ? "Listening" : speaking ? "Speaking" : "Ready"}</span>
+            <div><span className="eyebrow green-eyebrow">{t("VOICE ASSISTANT")}</span><h2 id="workspace-title">{t("VoxSeva Visit Assistant")}</h2><p>{t("Speak naturally. Review every detail before saving.")}</p></div>
+            <span className={`assistant-status ${isListening ? "assistant-status-live" : ""}`}><i />{isListening ? t("Listening") : speaking ? t("Speaking") : t("Ready")}</span>
           </div>
 
           <div className="chat-conversation" aria-live="polite">
             <div className="chat-message assistant-message"><span className="chat-message-icon" aria-hidden="true">✦</span><p>
-              {screen === "welcome" ? "Namaste! Start a new visit whenever you’re ready. I’ll help identify the patient, capture the visit, and review it with you before anything is saved." : reply}
+              {screen === "welcome" ? (language === "kn-IN" ? "ನಮಸ್ಕಾರ! ವಾಕ್ಸ್‌ಸೇವಾ ಹೆಲ್ತ್‌ಗೆ ಸ್ವಾಗತ. ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ ಗುಂಡಿ ಒತ್ತಿ, ನಂತರ ನೋಂದಾಯಿತ ರೋಗಿಯ ಐಡಿ ಹೇಳಿ. ಪರಿಶೀಲಿಸಿ ದೃಢಪಡಿಸಿದ ಬಳಿಕವೇ ವಿವರಗಳನ್ನು ಉಳಿಸುತ್ತೇವೆ." : "Namaste! Tap Begin visit, then say the registered patient ID. I’ll help capture and review the visit before saving.") : reply}
             </p></div>
             {transcript && <div className="chat-message worker-message"><p>{transcript}</p></div>}
           </div>
@@ -498,21 +519,21 @@ export default function App({ repository: initialRepository, localRepository, no
             <div className="chat-start">
               <div className={`voice-orb-wrap ${isListening ? "orb-active" : ""} ${speaking ? "orb-speaking" : ""}`}>
                 <span className="orb-ring orb-ring-one" /><span className="orb-ring orb-ring-two" />
-                <button className="voice-orb" type="button" onClick={beginVisit} disabled={loading || patients.length === 0} aria-label="Start a new voice visit"><span className="mic-icon" aria-hidden="true">●</span></button>
+                <button className="voice-orb" type="button" onClick={beginVisit} disabled={loading || patients.length === 0} aria-label={language === "kn-IN" ? "ಹೊಸ ಧ್ವನಿ ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ" : "Start a new voice visit"}><span className="mic-icon" aria-hidden="true">●</span></button>
               </div>
-              <h3>Start a new visit</h3>
-              <p>Tap to begin. No patient details are saved until you review.</p>
-              <button className="button button-primary start-button" onClick={beginVisit} disabled={loading || patients.length === 0}>Begin visit <span aria-hidden="true">→</span></button>
+              <h3>{t("Start a new visit")}</h3>
+              <p>{t("Tap to begin. No patient details are saved until you review.")}</p>
+              <button className="button button-primary start-button" onClick={beginVisit} disabled={loading || patients.length === 0}>{t("Begin visit")} <span aria-hidden="true">→</span></button>
             </div>
           )}
 
           {screen === "patient" && (
             <div className="chat-stage">
-              <h3>Who are you visiting?</h3>
-              <p className="stage-help">Say the patient’s name, or select a fictional patient below.</p>
+              <h3>{t("Who are you visiting?")}</h3>
+              <p className="stage-help">{t("Say the patient’s name, or select a fictional patient below.")}</p>
               <label className="search-field">
-                <span className="sr-only">Search fictional patients</span><span aria-hidden="true">⌕</span>
-                <input value={patientQuery} onChange={(event) => setPatientQuery(event.target.value)} placeholder="Search a name, village, or ID" autoComplete="off" />
+                <span className="sr-only">{t("Search fictional patients")}</span><span aria-hidden="true">⌕</span>
+                <input value={patientQuery} onChange={(event) => setPatientQuery(event.target.value)} placeholder={t("Search a name, village, or ID")} autoComplete="off" />
               </label>
               <div className="patient-list">
                 {(candidates.length ? candidates : matchingPatients).map((patient) => {
@@ -526,102 +547,105 @@ export default function App({ repository: initialRepository, localRepository, no
                     </button>
                   );
                 })}
-                {!matchingPatients.length && !candidates.length && <p className="empty-hint">No matching fictional patient. Try another spelling or patient ID.</p>}
+                {!matchingPatients.length && !candidates.length && <p className="empty-hint">{t("No matching fictional patient. Try another spelling or patient ID.")}</p>}
               </div>
-              <button className={`button ${isListening ? "button-stop" : "button-outline"}`} type="button" onClick={listen}>{isListening ? "Stop listening" : "Speak patient name"}</button>
+              <button className={`button ${isListening ? "button-stop" : "button-outline"}`} type="button" onClick={listen} disabled={!capability.supported && !isListening}>{isListening ? t("Stop listening") : t("Speak patient name")}</button>
             </div>
           )}
 
           {screen === "capture" && (
             <div className="chat-stage">
-              <h3>Tell me about this visit</h3>
-              <p className="stage-help">Patient: <strong>{selectedPatient?.nameEn ?? "Selected patient"}</strong> · {asDate(session.draft.visitDate)}</p>
+              <h3>{t("Tell me about this visit")}</h3>
+              <p className="stage-help">{language === "kn-IN" ? "ರೋಗಿ: " : "Patient: "} <strong>{(language === "kn-IN" ? selectedPatient?.name : selectedPatient?.nameEn) ?? t("Selected patient")}</strong> · {asDate(session.draft.visitDate, language)}</p>
               <div className="chat-capture">
                 <div className={`capture-orb ${isListening ? "capture-orb-active" : ""} ${speaking ? "capture-orb-speaking" : ""}`} aria-hidden="true"><span className="orb-wave wave-a" /><span className="orb-wave wave-b" /><span className="capture-mic">●</span></div>
-                <p className="capture-status">{isListening ? "Listening…" : speaking ? "Speaking…" : "Ready when you are"}</p>
-                <button className={`button ${isListening ? "button-stop" : "button-primary"}`} onClick={listen} disabled={!capability.supported && !isListening}>{isListening ? "Stop listening" : "Start listening"}</button>
-                {!capability.supported && <p className="inline-notice" role="status">{capability.message}</p>}
+                <p className="capture-status">{isListening ? t("Listening…") : speaking ? t("Speaking…") : t("Ready when you are")}</p>
+                <button className={`button ${isListening ? "button-stop" : "button-primary"}`} onClick={listen} disabled={!capability.supported && !isListening}>{isListening ? t("Stop listening") : t("Start listening")}</button>
+                {!capability.supported && <p className="inline-notice" role="status">{language === "kn-IN" ? "ಮೈಕ್ರೊಫೋನ್ ಗುರುತಿಸುವಿಕೆ ಲಭ್ಯವಿಲ್ಲ. ಬೆಂಬಲಿತ ಬ್ರೌಸರ್ ಅಥವಾ ಟೈಪ್ ಮಾಡುವ ಆಯ್ಕೆ ಬಳಸಿ." : capability.message}</p>}
               </div>
-              <div className="transcript-box"><span className="transcript-label">LATEST TRANSCRIPTION</span><p>{transcript || "Your spoken words will appear here. No audio is recorded or stored."}</p></div>
+              <div className="transcript-box"><span className="transcript-label">{t("LATEST TRANSCRIPTION")}</span><p>{transcript || t("Your spoken words will appear here. No audio is recorded or stored.")}</p></div>
               <div className="measurement-grid">
-                <MeasurementCard label="Blood pressure" value={session.draft.bp ? `${session.draft.bp.systolic}/${session.draft.bp.diastolic}` : "— / —"} unit="mmHg" />
-                <MeasurementCard label="Blood glucose" value={session.draft.glucose ? String(session.draft.glucose.value) : "—"} unit="mg/dL" />
-                <MeasurementCard label="Glucose context" value={session.voice.glucoseContext ?? "Not recorded"} unit="" />
-                <MeasurementCard label="Follow-up" value={session.voice.followUpDate ?? "Not recorded"} unit="" />
+                <MeasurementCard label={t("Blood pressure")} value={session.draft.bp ? `${session.draft.bp.systolic}/${session.draft.bp.diastolic}` : "— / —"} unit="mmHg" />
+                <MeasurementCard label={t("Blood glucose")} value={session.draft.glucose ? String(session.draft.glucose.value) : "—"} unit="mg/dL" />
+                <MeasurementCard label={t("Glucose context")} value={t(session.voice.glucoseContext ?? "Not recorded")} unit="" />
+                <MeasurementCard label={t("Follow-up")} value={session.voice.followUpDate ?? t("Not recorded")} unit="" />
               </div>
             </div>
           )}
 
           {screen === "review" && (
             <div className="chat-stage">
-              <h3>Review before saving</h3>
-              <p className="stage-help">Check each detail with the patient. Nothing is saved yet.</p>
+              <h3>{t("Review before saving")}</h3>
+              <p className="stage-help">{t("Check each detail with the patient. Nothing is saved yet.")}</p>
               <div className="review-summary">
                 <div className="review-patient">
                   <span className="avatar avatar-large">{initials(selectedPatient?.nameEn ?? "V")}</span>
-                  <div><span className="eyebrow">PATIENT</span><h2>{selectedPatient?.nameEn ?? session.draft.patientId}</h2><p>{selectedPatient?.village} · {session.draft.patientId}</p></div>
-                  <span className="verified-tag">✓ Identity confirmed</span>
+                  <div><span className="eyebrow">{t("PATIENT")}</span><h2>{selectedPatient?.nameEn ?? session.draft.patientId}</h2><p>{selectedPatient?.village} · {session.draft.patientId}</p></div>
+                  <span className="verified-tag">{t("✓ Identity confirmed")}</span>
                 </div>
                 <div className="review-grid">
-                  <ReviewField label="Visit date" value={asDate(session.draft.visitDate)} />
-                  <ReviewField label="Blood pressure" value={session.draft.bp ? `${session.draft.bp.systolic} / ${session.draft.bp.diastolic} mmHg` : "Not recorded"} />
-                  <ReviewField label="Blood glucose" value={session.draft.glucose ? `${session.draft.glucose.value} mg/dL` : "Not recorded"} />
-                  <ReviewField label="Test context" value={session.voice.glucoseContext ?? "Not recorded"} />
-                  <ReviewField label="Follow-up date" value={asDate(session.voice.followUpDate)} />
+                  <ReviewField label={t("Visit date")} value={asDate(session.draft.visitDate, language)} />
+                  <ReviewField label={t("Blood pressure")} value={session.draft.bp ? `${session.draft.bp.systolic} / ${session.draft.bp.diastolic} mmHg` : t("Not recorded")} />
+                  <ReviewField label={t("Blood glucose")} value={session.draft.glucose ? `${session.draft.glucose.value} mg/dL` : t("Not recorded")} />
+                  <ReviewField label={t("Test context")} value={t(session.voice.glucoseContext ?? "Not recorded")} />
+                  <ReviewField label={t("Follow-up date")} value={asDate(session.voice.followUpDate, language)} />
+                  <ReviewField label={t("Visit notes (unstructured)")} value={session.draft.visitNotes ?? t("None")} />
                 </div>
                 <div className={`confirmation-status ${isReviewConfirmed ? "confirmation-done" : ""}`}>
                   <span aria-hidden="true">{isReviewConfirmed ? "✓" : "!"}</span>
-                  <div><strong>{isReviewConfirmed ? "Summary confirmed" : "Worker confirmation needed"}</strong><p>{isReviewConfirmed ? "Your confirmed values are ready to save." : "Read the summary aloud, then confirm verbally or use the button below."}</p></div>
+                  <div><strong>{isReviewConfirmed ? t("Summary confirmed") : t("Worker confirmation needed")}</strong><p>{isReviewConfirmed ? t("Your confirmed values are ready to save.") : t("Read the summary aloud, then confirm verbally or use the button below.")}</p></div>
                 </div>
               </div>
-              {error && pendingVisit && <button className="button button-outline retry-save" disabled={busy} onClick={() => void saveConfirmedVisit(pendingVisit)}>{busy ? "Retrying save…" : "Retry saving the same confirmed visit"}</button>}
+              {error && pendingVisit && <button className="button button-outline retry-save" disabled={busy} onClick={() => void saveConfirmedVisit(pendingVisit)}>{busy ? t("Retrying save…") : t("Retry saving the same confirmed visit")}</button>}
               <div className="workflow-actions">
-                <button className="text-button" disabled={busy} onClick={() => setScreen("capture")}>Make a correction</button>
-                <button className={`button ${isListening ? "button-stop" : "button-outline"}`} type="button" onClick={listen} disabled={busy || (!capability.supported && !isListening)}>{isListening ? "Stop listening" : "Speak correction or confirmation"}</button>
-                <button className="button button-primary" disabled={busy} onClick={saveAfterReview}>{busy ? "Saving securely…" : isReviewConfirmed ? "Save visit" : "Confirm details"}<span aria-hidden="true">→</span></button>
+                <button className="text-button" disabled={busy} onClick={() => setScreen("capture")}>{t("Make a correction")}</button>
+                <button className={`button ${isListening ? "button-stop" : "button-outline"}`} type="button" onClick={listen} disabled={busy || (!capability.supported && !isListening)}>{isListening ? t("Stop listening") : t("Speak correction or confirmation")}</button>
+                <button className="button button-primary" disabled={busy} onClick={saveAfterReview}>{busy ? t("Saving securely…") : isReviewConfirmed ? t("Save visit") : t("Confirm details")}<span aria-hidden="true">→</span></button>
               </div>
-              <p className="consent-note">This fictional record is saved only after confirmation. No voice recording is retained.</p>
+              <p className="consent-note">{t("This fictional record is saved only after confirmation. No voice recording is retained.")}</p>
             </div>
           )}
 
           {screen === "success" && savedVisit && (
             <div className="chat-stage saved-stage">
               <div className="success-check" aria-hidden="true"><span>✓</span></div>
-              <h3>Visit Saved Successfully</h3>
-              <p className="stage-help">The confirmed visit is now available in {isLocalMode ? "this browser" : "your Supabase account"}.</p>
+              <h3>{t("Visit Saved Successfully")}</h3>
+              <p className="stage-help">{language === "kn-IN" ? `ದೃಢಪಡಿಸಿದ ಭೇಟಿ ${isLocalMode ? "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ" : "ನಿಮ್ಮ ಸುಪಾಬೇಸ್ ಖಾತೆಯಲ್ಲಿ"} ಲಭ್ಯವಿದೆ.` : `The confirmed visit is now available in ${isLocalMode ? "this browser" : "your Supabase account"}.`}</p>
               <div className="success-record">
-                <div className="record-heading"><span className="avatar">{initials(patients.find((patient) => patient.id === savedVisit.patientId)?.nameEn ?? "V")}</span><div><span className="eyebrow">PATIENT</span><strong>{patients.find((patient) => patient.id === savedVisit.patientId)?.nameEn ?? savedVisit.patientId}</strong></div><span className="verified-tag">Saved</span></div>
+                <p>{savedVisit.patientId} · {patients.find(patient => patient.id === savedVisit.patientId)?.village}</p>
+                <div className="record-heading"><span className="avatar">{initials(patients.find((patient) => patient.id === savedVisit.patientId)?.nameEn ?? "V")}</span><div><span className="eyebrow">{t("PATIENT")}</span><strong>{patients.find((patient) => patient.id === savedVisit.patientId)?.nameEn ?? savedVisit.patientId}</strong></div><span className="verified-tag">{t("Saved")}</span></div>
                 <div className="success-measurements">
-                  {savedVisit.bp && <ReviewField label="Blood pressure" value={`${savedVisit.bp.systolic} / ${savedVisit.bp.diastolic} mmHg`} />}
-                  {savedVisit.glucose && <ReviewField label="Blood glucose" value={`${savedVisit.glucose.value} mg/dL${savedVisit.glucoseContext ? ` · ${savedVisit.glucoseContext}` : ""}`} />}
-                  <ReviewField label="Visit date" value={asDate(savedVisit.visitDate)} />
-                  <ReviewField label="Next follow-up" value={asDate(savedVisit.followUpDate)} />
+                  {savedVisit.bp && <ReviewField label={t("Blood pressure")} value={`${savedVisit.bp.systolic} / ${savedVisit.bp.diastolic} mmHg`} />}
+                  {savedVisit.glucose && <ReviewField label={t("Blood glucose")} value={`${savedVisit.glucose.value} mg/dL${savedVisit.glucoseContext ? ` · ${t(savedVisit.glucoseContext)}` : ""}`} />}
+                  <ReviewField label={t("Visit date")} value={asDate(savedVisit.visitDate, language)} />
+                  <ReviewField label={t("Next follow-up")} value={asDate(savedVisit.followUpDate, language)} />
+                  <ReviewField label={t("Visit notes (unstructured)")} value={savedVisit.visitNotes ?? t("None")} />
                 </div>
               </div>
-              <button className="button button-primary new-visit-button" onClick={beginVisit}>Start another visit <span aria-hidden="true">→</span></button>
+              <button className="button button-primary new-visit-button" onClick={beginVisit}>{t("Start another visit")} <span aria-hidden="true">→</span></button>
             </div>
           )}
 
           {screen !== "welcome" && screen !== "success" && (
-            <ManualTurnForm value={typedTurn} onChange={setTypedTurn} onSubmit={submitTypedTurn} disabled={busy} />
+            <ManualTurnForm language={language} value={typedTurn} onChange={setTypedTurn} onSubmit={submitTypedTurn} disabled={busy} />
           )}
           {speechNotice && <p className="inline-notice" role="status">{speechNotice}</p>}
           <div className="chat-workspace-footer">
-            <span className="storage-caption"><span className="status-dot" aria-hidden="true" />{storageLabel} · Fictional prototype</span>
-            {screen !== "welcome" && screen !== "success" && <button className="text-button" disabled={busy} onClick={goHome}>Exit visit</button>}
+            <span className="storage-caption"><span className="status-dot" aria-hidden="true" />{storageLabel} · {language === "kn-IN" ? "ಕಲ್ಪಿತ ಮಾದರಿ" : "Fictional prototype"}</span>
+            {screen !== "welcome" && screen !== "success" && <button className="text-button" disabled={busy} onClick={goHome}>{t("Exit visit")}</button>}
           </div>
         </section>
 
         <details className="chat-history">
-          <summary>Recent visits <span>{visits.length} saved</span></summary>
-          {visits.length === 0 ? <p className="empty-hint">Your confirmed visits will appear here.</p> : (
+          <summary>{t("Recent visits")} <span>{language === "kn-IN" ? `${visits.length} ಉಳಿದಿವೆ` : `${visits.length} saved`}</span></summary>
+          {visits.length === 0 ? <p className="empty-hint">{t("Your confirmed visits will appear here.")}</p> : (
             <div className="recent-list">
               {visits.slice(0, 8).map((visit) => {
                 const patient = patients.find((item) => item.id === visit.patientId);
                 return (
                   <button className="recent-visit" key={visit.id} disabled={busy} onClick={() => void openSavedVisit(visit.id)}>
                     <span className="avatar">{initials(patient?.nameEn ?? "V")}</span>
-                    <span className="recent-person"><strong>{patient?.nameEn ?? visit.patientId}</strong><small>{patient?.village ?? "Patient"} · {asDate(visit.visitDate)}</small></span>
+                    <span className="recent-person"><strong>{patient?.nameEn ?? visit.patientId}</strong><small>{patient?.village ?? "Patient"} · {asDate(visit.visitDate, language)}</small></span>
                     <span className="recent-result">{visit.bp ? `${visit.bp.systolic}/${visit.bp.diastolic}` : `${visit.glucose?.value} mg/dL`}</span>
                     <span className="chevron" aria-hidden="true">›</span>
                   </button>
@@ -632,7 +656,7 @@ export default function App({ repository: initialRepository, localRepository, no
         </details>
         <div className="mode-info"><span className="mode-info-icon" aria-hidden="true">{isLocalMode ? "⌂" : "✓"}</span><div><strong>{storageLabel}</strong><p>{modeNotice}</p></div></div>
       </div>
-      <footer className="footer"><span>VoxSeva Health</span><span>Fictional data prototype · Not for clinical use</span></footer>
+      <footer className="footer"><span>VoxSeva Health</span><span>{t("Fictional data prototype · Not for clinical use")}</span></footer>
     </main>
   );
 }
@@ -645,12 +669,13 @@ function ReviewField({ label, value }: { label: string; value: string }) {
   return <div className="review-field"><span>{label}</span><strong>{value}</strong></div>;
 }
 
-function ManualTurnForm({ value, onChange, onSubmit, disabled }: { value: string; onChange: (value: string) => void; onSubmit: (event: React.FormEvent<HTMLFormElement>) => void; disabled: boolean }) {
+function ManualTurnForm({ language, value, onChange, onSubmit, disabled }: { language: Language; value: string; onChange: (value: string) => void; onSubmit: (event: React.FormEvent<HTMLFormElement>) => void; disabled: boolean }) {
+  const t = (text: string) => translate(language, text);
   return (
     <form className="typed-turn" onSubmit={onSubmit}>
-      <label htmlFor="typed-turn">Manual correction or response</label>
-      <div><input id="typed-turn" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} placeholder={'Type a response, e.g. “Change sugar to 115”'} /><button className="button button-outline" type="submit" disabled={disabled}>Send</button></div>
-      <small>Typing is a fallback. Use the same words you would speak.</small>
+      <label htmlFor="typed-turn">{t("Manual correction or response")}</label>
+      <div><input id="typed-turn" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} placeholder={language === "kn-IN" ? "ಉದಾ: ಶುಗರ್ ನೂರ ಹದಿನೈದು ಮಾಡು" : 'Type a response, e.g. “Change sugar to 115”'} /><button className="button button-outline" type="submit" disabled={disabled}>{t("Send")}</button></div>
+      <small>{t("Typing is a fallback. Use the same words you would speak.")}</small>
     </form>
   );
 }

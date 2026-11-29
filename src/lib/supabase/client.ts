@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { isSecretKey } from "../../shared/secretKey";
 
 type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
@@ -69,11 +70,22 @@ export const supabaseConfiguration = {
   isMissing: !url && !publishableKey,
 };
 
-export const supabaseClient: SupabaseClient<Database> | null =
-  url && publishableKey
-    ? createClient<Database>(url, publishableKey, {
-        auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true },
-      })
-    : null;
+function initializeClient(): { client: SupabaseClient<Database> | null; error?: string } {
+  if (!url || !publishableKey) return { client: null };
+  try {
+    if (isSecretKey(publishableKey)) throw new Error("Use a browser-safe publishable key.");
+    const parsed = new URL(url);
+    if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Use an HTTP or HTTPS project URL.");
+    return { client: createClient<Database>(url, publishableKey, {
+      auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true },
+    }) };
+  } catch {
+    return { client: null, error: "Supabase configuration is invalid. Check the project URL and browser-safe publishable key, or choose Local Demo Mode." };
+  }
+}
+
+const initialized = initializeClient();
+export const supabaseClient = initialized.client;
+export const supabaseInitializationError = initialized.error;
 
 export type { Json };

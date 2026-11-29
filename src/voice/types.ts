@@ -44,7 +44,7 @@ export interface VoiceSession extends ConversationSession { voice: VoiceState }
 export interface SaveAction {
   type: "SAVE_VISIT";
   visit: ConfirmedVisit;
-  // Persistence of metadata requires a team-approved shared contract/schema change.
+  // Structured context/date also travel in visit; observations remain transient.
   metadata: { glucoseContext: GlucoseContext; followUpDate: string; observations: string[] };
 }
 export interface VoiceTurnResult extends TurnResult {

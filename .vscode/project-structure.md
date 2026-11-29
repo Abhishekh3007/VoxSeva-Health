@@ -1,0 +1,102 @@
+# Project Structure
+
+This file maintains an up-to-date list of project files and structure.
+
+## File Structure
+
+- 📁 `.github/`
+  - 📁 `.github\workflows/`
+    - 📄 `.github\workflows\ci.yml` (Unknown)
+- 📁 `.vscode/`
+  - 📄 `.vscode\project-structure.md` (Markdown)
+- 📁 `docs/`
+  - 📄 `docs\CONTRACTS.md` (Markdown)
+  - 📄 `docs\TEST_PLAN.md` (Markdown)
+- 📁 `public/`
+  - 📄 `public\icon.svg` (Unknown)
+  - 📄 `public\manifest.webmanifest` (Unknown)
+  - 📄 `public\sw.js` (JavaScript)
+- 📁 `src/`
+  - 📁 `src\components/`
+    - 📄 `src\components\.gitkeep` (Unknown)
+  - 📁 `src\data/`
+    - 📄 `src\data\patients.json` (JSON)
+  - 📁 `src\pages/`
+    - 📄 `src\pages\.gitkeep` (Unknown)
+  - 📁 `src\repository/`
+    - 📄 `src\repository\demo.ts` (TypeScript)
+      - *Imports:* `../data/patients.json`, `../shared/contracts`, `../shared/validateVisit`
+      - *Exports:* `createDemoRepository`
+    - 📄 `src\repository\index.ts` (TypeScript)
+      - *Imports:* `../shared/contracts`, `./demo`
+      - *Exports:* `createRepository`
+  - 📁 `src\shared/`
+    - 📄 `src\shared\contracts.ts` (TypeScript)
+    - 📄 `src\shared\secretKey.ts` (TypeScript)
+      - *Exports:* `isSecretKey`
+    - 📄 `src\shared\validateVisit.ts` (TypeScript)
+      - *Imports:* `./contracts`
+      - *Exports:* `validateVisit`
+  - 📁 `src\styles/`
+    - 📄 `src\styles\.gitkeep` (Unknown)
+  - 📁 `src\voice/`
+    - 📄 `src\voice\audio.ts` (TypeScript)
+      - *Exports:* `createAudioCoordinator`
+    - 📄 `src\voice\conversation.ts` (TypeScript)
+      - *Imports:* `../shared/contracts`, `./types`, `./parser`, `./dates`
+      - *Exports:* `createSession`, `processRecognitionFailure`, `processTurn`
+    - 📄 `src\voice\dates.ts` (TypeScript)
+      - *Exports:* `kolkataDate`, `validDate`, `resolveFollowUp`
+    - 📄 `src\voice\parser.ts` (TypeScript)
+      - *Imports:* `./types`, `./dates`
+      - *Exports:* `normalizeTranscript`, `parseUtterance`
+    - 📄 `src\voice\README.md` (Markdown)
+    - 📄 `src\voice\speaker.ts` (TypeScript)
+      - *Imports:* `./types`, `./audio`
+      - *Exports:* `selectVoice`, `createSpeaker`
+    - 📄 `src\voice\speech.ts` (TypeScript)
+      - *Imports:* `../shared/contracts`, `./types`, `./audio`
+      - *Exports:* `detectMicrophoneCapability`, `mapRecognitionError`, `createSpeechController`
+    - 📄 `src\voice\types.ts` (TypeScript)
+      - *Imports:* `../shared/contracts`
+    - 📄 `src\voice\vitest.config.ts` (TypeScript)
+      - *Imports:* `vitest/config`
+    - 📄 `src\voice\voice.test.ts` (TypeScript)
+      - *Imports:* `vitest`, `../shared/contracts`, `./types`, `./parser`, `./conversation`, `./dates`, `./audio`, `./speech`, `./speaker`
+  - 📄 `src\App.tsx` (React TypeScript)
+    - *Imports:* `react`, `./shared/contracts`
+    - *Exports:* `App`
+  - 📄 `src\main.tsx` (React TypeScript)
+    - *Imports:* `react`, `react-dom/client`, `./App`, `./repository`
+  - 📄 `src\vite-env.d.ts` (TypeScript)
+- 📁 `tests/`
+  - 📁 `tests\integration/`
+    - 📄 `tests\integration\app.test.tsx` (React TypeScript)
+      - *Imports:* `@testing-library/react`, `fake-indexeddb`, `vitest`, `../../src/App`, `../../src/repository/demo`
+    - 📄 `tests\integration\storage.test.ts` (TypeScript)
+      - *Imports:* `fake-indexeddb`, `vitest`, `../../src/repository/demo`, `../../src/shared/contracts`
+  - 📁 `tests\unit/`
+    - 📄 `tests\unit\parser.test.ts` (TypeScript)
+      - *Imports:* `vitest`, `../../src/voice/parser`
+    - 📄 `tests\unit\secretKey.test.ts` (TypeScript)
+      - *Imports:* `vitest`, `../../src/shared/secretKey`
+  - 📄 `tests\pending.test.ts` (TypeScript)
+    - *Imports:* `vitest`
+- 📄 `.dockerignore` (Unknown)
+- 📄 `.env.example` (Unknown)
+- 📄 `.gitignore` (Unknown)
+- 📄 `docker-compose.yml` (Unknown)
+- 📄 `Dockerfile` (Unknown)
+- 📄 `index.html` (HTML)
+- 📄 `nginx.conf` (Unknown)
+- 📄 `package-lock.json` (JSON)
+- 📄 `package.json` (JSON)
+- 📄 `README.md` (Markdown)
+- 📄 `tsconfig.json` (JSON)
+- 📄 `vite.config.ts` (TypeScript)
+  - *Imports:* `@vitejs/plugin-react`, `vite`, `./src/shared/secretKey`
+- 📄 `vitest.config.ts` (TypeScript)
+  - *Imports:* `vitest/config`
+
+---
+Last updated: 2026-11-29T04:40:23.788Z

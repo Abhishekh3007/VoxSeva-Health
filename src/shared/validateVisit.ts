@@ -68,7 +68,7 @@ export function validateVisit(input: unknown): ConfirmedVisit {
 
   let sugar: Glucose | undefined;
   if (glucose !== undefined) {
-    if (!isObject(glucose) || !isPositive(glucose.value) || glucose.value > 2000 || glucose.unit !== "mg/dL") {
+    if (!isObject(glucose) || !isPositive(glucose.value) || glucose.value < 1 || glucose.value > 2000 || glucose.unit !== "mg/dL") {
       throw new Error('glucose needs a value from 1 to 2000 and unit "mg/dL"');
     }
     sugar = { value: glucose.value, unit: "mg/dL" };

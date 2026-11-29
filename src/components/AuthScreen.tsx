@@ -102,6 +102,7 @@ export default function AuthScreen({ client, configurationError, onUseLocalDemo 
       <section className="auth-card" aria-labelledby="auth-title">
         <div className="auth-mark" aria-hidden="true">✦</div>
         <span className="eyebrow green-eyebrow">ASHA WORKER WORKSPACE</span>
+        <p className="storage-badge storage-connected">Supabase Connected Mode · Sign-in required</p>
         <h1 id="auth-title">{mode === "signin" ? "Welcome back" : "Create your account"}</h1>
         <p className="auth-intro">Sign in to securely continue your voice-first visit documentation.</p>
 

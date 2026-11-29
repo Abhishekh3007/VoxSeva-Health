@@ -1,4 +1,4 @@
-# Test plan
+# Integration validation
 
 ```sh
 npm run typecheck

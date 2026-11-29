@@ -90,10 +90,10 @@ export function parseUtterance(raw: string): ParsedUtterance {
       parsed.issues.bp = "Please repeat both blood pressure numbers, for example BP 120 by 80.";
     } else {
       const systolic = Number(match[1]), diastolic = Number(match[2]);
-      if (!Number.isInteger(systolic) || !Number.isInteger(diastolic) || systolic <= 0 || diastolic <= 0 ||
+      if (!Number.isInteger(systolic) || !Number.isInteger(diastolic) || systolic < 40 || systolic > 300 || diastolic < 20 || diastolic > 200 || systolic <= diastolic ||
         hasExtraNumber(text, match.index + match[0].length) ||
         /^\s*[,;]?\s*(?:\/|by|over|\d)/.test(text.slice(match.index + match[0].length))) {
-        parsed.issues.bp = "Blood pressure needs two positive whole numbers. Please repeat BP systolic by diastolic.";
+        parsed.issues.bp = "Blood pressure needs systolic 40–300 and diastolic 20–200, with systolic higher. Please repeat both whole numbers.";
       } else parsed.bp = { systolic, diastolic };
     }
   }
@@ -105,7 +105,7 @@ export function parseUtterance(raw: string): ParsedUtterance {
       /mmol|\bg\/l\b/.test(text) || (match && (hasExtraNumber(text, match.index + match[0].length) ||
         /^\s*[,;]?\s*(?:\/|\d|point\b)/.test(text.slice(match.index + match[0].length))))) {
       parsed.issues.glucose = "Please repeat one blood glucose value in mg/dL, for example sugar 110 mg/dL.";
-    } else if (!Number.isFinite(Number(match[1])) || Number(match[1]) <= 0) parsed.issues.glucose = "Please repeat a positive blood glucose value in mg/dL.";
+    } else if (!Number.isFinite(Number(match[1])) || Number(match[1]) < 1 || Number(match[1]) > 2000) parsed.issues.glucose = "Please repeat blood glucose from 1 to 2000 mg/dL.";
     else parsed.glucose = { value: Number(match[1]), unit: "mg/dL" };
   }
   const contexts = [...text.matchAll(contextPattern)].map(m => m[0]);

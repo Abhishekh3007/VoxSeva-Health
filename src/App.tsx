@@ -2,19 +2,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import type { ConfirmedVisit, Patient, Visit, VisitRepository } from "./shared/contracts";
 import AuthScreen from "./components/AuthScreen";
-import { supabaseClient } from "./lib/supabase/client";
+import { supabaseClient as defaultSupabaseClient } from "./lib/supabase/client";
 import { createSession, processRecognitionFailure, processTurn } from "./voice/conversation";
 import type { VoiceSession } from "./voice/types";
 import { createSpeechController, detectMicrophoneCapability, type SpeechController } from "./voice/speech";
-import { speak } from "./voice/speaker";
+import { speak, stopSpeaking } from "./voice/speaker";
 import "./styles/app.css";
 
 type Screen = "welcome" | "patient" | "capture" | "review" | "success";
+const MODE_PREFERENCE = "voxseva.persistenceMode";
 
 interface AppProps {
   repository: VisitRepository;
   localRepository?: VisitRepository;
   notice: string;
+  supabaseClient?: typeof defaultSupabaseClient;
 }
 
 function messageOf(error: unknown): string {
@@ -42,8 +44,13 @@ function stageScreen(session: VoiceSession): Screen {
   return "welcome";
 }
 
-export default function App({ repository: initialRepository, localRepository, notice }: AppProps) {
-  const [repository, setRepository] = useState(initialRepository);
+export default function App({ repository: initialRepository, localRepository, notice, supabaseClient = defaultSupabaseClient }: AppProps) {
+  const [repository, setRepository] = useState(() => {
+    try {
+      if (localRepository && window.localStorage.getItem(MODE_PREFERENCE) === "demo") return localRepository;
+    } catch { /* Storage preference is optional; IndexedDB remains authoritative. */ }
+    return initialRepository;
+  });
   const [authSession, setAuthSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(initialRepository.mode !== "supabase");
   const [authError, setAuthError] = useState("");
@@ -67,13 +74,14 @@ export default function App({ repository: initialRepository, localRepository, no
   const [speaking, setSpeaking] = useState(false);
   const sessionRef = useRef(session);
   const patientsRef = useRef(patients);
-  const repositoryRef = useRef(repository);
+  const saveInFlight = useRef(false);
+  const accessRef = useRef({ repository, userId: authSession?.user.id });
   const speechController = useRef<SpeechController | null>(null);
   const capability = useMemo(() => detectMicrophoneCapability(), []);
 
   sessionRef.current = session;
   patientsRef.current = patients;
-  repositoryRef.current = repository;
+  accessRef.current = { repository, userId: authSession?.user.id };
 
   useEffect(() => {
     const controller = createSpeechController();
@@ -140,7 +148,7 @@ export default function App({ repository: initialRepository, localRepository, no
       active = false;
       subscription.unsubscribe();
     };
-  }, [repository.mode, notice]);
+  }, [repository.mode, notice, supabaseClient]);
 
   const authenticatedUserId = authSession?.user.id;
 
@@ -197,12 +205,28 @@ export default function App({ repository: initialRepository, localRepository, no
     });
   };
 
+  const stopAudio = () => {
+    stopSpeaking();
+    void speechController.current?.abortListening().catch(() => {});
+  };
+
+  const goHome = () => {
+    if (saveInFlight.current) return;
+    stopAudio();
+    setScreen("welcome");
+  };
+
   const saveConfirmedVisit = async (visit: ConfirmedVisit) => {
+    if (saveInFlight.current) return;
+    saveInFlight.current = true;
+    const access = accessRef.current;
+    const isCurrentAccess = () => access.repository === accessRef.current.repository && access.userId === accessRef.current.userId;
     setPendingVisit(visit);
     setBusy(true);
     setError("");
     try {
-      const saved = await repositoryRef.current.saveVisit(visit);
+      const saved = await access.repository.saveVisit(visit);
+      if (!isCurrentAccess()) return;
       setPendingVisit(null);
       setSavedVisit(saved);
       const savedSession = { ...sessionRef.current, status: "saved" as const };
@@ -211,17 +235,31 @@ export default function App({ repository: initialRepository, localRepository, no
       setScreen("success");
       setReply("Visit Saved Successfully");
       sayReply("Visit Saved Successfully");
-      void repositoryRef.current.listVisits().then(setVisits).catch((refreshError: unknown) => {
-        setError(`Visit saved successfully, but recent history could not be refreshed: ${messageOf(refreshError)}`);
+      void access.repository.listVisits().then((rows) => {
+        if (isCurrentAccess()) setVisits(rows);
+      }).catch((refreshError: unknown) => {
+        if (isCurrentAccess()) setError(`Visit saved successfully, but recent history could not be refreshed: ${messageOf(refreshError)}`);
       });
     } catch (saveError) {
+      if (!isCurrentAccess()) return;
       setError(messageOf(saveError));
+      const retrySession: VoiceSession = {
+        ...sessionRef.current, status: "confirming",
+        voice: { ...sessionRef.current.voice, stage: "REVIEW" },
+      };
+      sessionRef.current = retrySession;
+      setSession(retrySession);
+      setScreen("review");
+      setReply("Saving was not confirmed. Retry the same visit, or make a correction and confirm again.");
     } finally {
+      saveInFlight.current = false;
       setBusy(false);
     }
   };
 
   const applyTurn = (value: string, fromVoice = false, announce = fromVoice) => {
+    if (saveInFlight.current) return;
+    setPendingVisit(null);
     const result = processTurn(sessionRef.current, value, patientsRef.current, new Date().toISOString());
     sessionRef.current = result.session;
     setSession(result.session);
@@ -242,6 +280,8 @@ export default function App({ repository: initialRepository, localRepository, no
   };
 
   const beginVisit = () => {
+    if (saveInFlight.current) return;
+    stopAudio();
     const newSession = createSession(language);
     sessionRef.current = newSession;
     setSession(newSession);
@@ -253,6 +293,7 @@ export default function App({ repository: initialRepository, localRepository, no
   };
 
   const listen = () => {
+    if (saveInFlight.current) return;
     const controller = speechController.current;
     if (!controller) {
       setSpeechNotice("The microphone is not ready yet. Please try again.");
@@ -263,6 +304,7 @@ export default function App({ repository: initialRepository, localRepository, no
       return;
     }
     setSpeechNotice("");
+    stopSpeaking();
     const started = controller.startListening({
       locale: sessionRef.current.language,
       onTranscript: (spoken) => applyTurn(spoken, true),
@@ -288,9 +330,20 @@ export default function App({ repository: initialRepository, localRepository, no
     applyTurn(value);
   };
 
-  const changeRepository = () => {
-    if (!localRepository) return;
-    setRepository(localRepository);
+  const chooseRepository = (nextRepository: VisitRepository) => {
+    if (saveInFlight.current) return;
+    stopAudio();
+    try {
+      if (nextRepository.mode === "demo") window.localStorage.setItem(MODE_PREFERENCE, "demo");
+      else window.localStorage.removeItem(MODE_PREFERENCE);
+    } catch { /* A disabled localStorage must not prevent choosing a repository. */ }
+    setRepository(nextRepository);
+    setPatients([]);
+    setVisits([]);
+    setCandidates([]);
+    setTranscript("");
+    setTypedTurn("");
+    setPatientQuery("");
     setLoading(true);
     setScreen("welcome");
     const newSession = createSession(language);
@@ -299,11 +352,13 @@ export default function App({ repository: initialRepository, localRepository, no
     setSavedVisit(null);
     setPendingVisit(null);
     setError("");
-    setReply("Local Demo Mode is active. Visits are stored in this browser.");
+    setReply(nextRepository.mode === "demo" ? "Local Demo Mode is active. Visits are stored in this browser." : "Supabase Connected Mode is active.");
   };
+  const changeRepository = () => { if (localRepository) chooseRepository(localRepository); };
 
   const signOut = async () => {
     if (!supabaseClient) return;
+    stopAudio();
     setBusy(true);
     setError("");
     try {
@@ -336,10 +391,14 @@ export default function App({ repository: initialRepository, localRepository, no
   };
 
   const openSavedVisit = async (id: string) => {
+    if (saveInFlight.current) return;
+    stopAudio();
+    const access = accessRef.current;
     setBusy(true);
     setError("");
     try {
       const visit = await repository.getVisit(id);
+      if (access.repository !== accessRef.current.repository || access.userId !== accessRef.current.userId) return;
       if (!visit) throw new Error("That saved visit could not be found.");
       setSavedVisit(visit);
       setScreen("success");
@@ -373,7 +432,7 @@ export default function App({ repository: initialRepository, localRepository, no
   return (
     <main className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setScreen("welcome"); }} aria-label="VoxSeva Health home">
+        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); goHome(); }} aria-label="VoxSeva Health home">
           <span className="brand-mark" aria-hidden="true">v</span>
           <span><strong>VoxSeva</strong><small>community health</small></span>
         </a>
@@ -381,6 +440,7 @@ export default function App({ repository: initialRepository, localRepository, no
           <span className={`storage-badge ${isLocalMode ? "storage-local" : "storage-connected"}`}>
             <span className="status-dot" aria-hidden="true" />{storageLabel}
           </span>
+          {isLocalMode && initialRepository.mode === "supabase" && <button type="button" className="signout-button" disabled={busy} onClick={() => chooseRepository(initialRepository)}>Use Supabase Connected Mode</button>}
           {authSession && (
             <>
               <span className="account-email">{authSession.user.email ?? "Asha worker"}</span>
@@ -516,7 +576,8 @@ export default function App({ repository: initialRepository, localRepository, no
               </div>
               {error && pendingVisit && <button className="button button-outline retry-save" disabled={busy} onClick={() => void saveConfirmedVisit(pendingVisit)}>{busy ? "Retrying save…" : "Retry saving the same confirmed visit"}</button>}
               <div className="workflow-actions">
-                <button className="text-button" onClick={() => setScreen("capture")}>Make a correction</button>
+                <button className="text-button" disabled={busy} onClick={() => setScreen("capture")}>Make a correction</button>
+                <button className={`button ${isListening ? "button-stop" : "button-outline"}`} type="button" onClick={listen} disabled={busy || (!capability.supported && !isListening)}>{isListening ? "Stop listening" : "Speak correction or confirmation"}</button>
                 <button className="button button-primary" disabled={busy} onClick={saveAfterReview}>{busy ? "Saving securely…" : isReviewConfirmed ? "Save visit" : "Confirm details"}<span aria-hidden="true">→</span></button>
               </div>
               <p className="consent-note">This fictional record is saved only after confirmation. No voice recording is retained.</p>
@@ -542,12 +603,12 @@ export default function App({ repository: initialRepository, localRepository, no
           )}
 
           {screen !== "welcome" && screen !== "success" && (
-            <ManualTurnForm value={typedTurn} onChange={setTypedTurn} onSubmit={submitTypedTurn} />
+            <ManualTurnForm value={typedTurn} onChange={setTypedTurn} onSubmit={submitTypedTurn} disabled={busy} />
           )}
           {speechNotice && <p className="inline-notice" role="status">{speechNotice}</p>}
           <div className="chat-workspace-footer">
             <span className="storage-caption"><span className="status-dot" aria-hidden="true" />{storageLabel} · Fictional prototype</span>
-            {screen !== "welcome" && screen !== "success" && <button className="text-button" onClick={() => setScreen("welcome")}>Exit visit</button>}
+            {screen !== "welcome" && screen !== "success" && <button className="text-button" disabled={busy} onClick={goHome}>Exit visit</button>}
           </div>
         </section>
 
@@ -558,7 +619,7 @@ export default function App({ repository: initialRepository, localRepository, no
               {visits.slice(0, 8).map((visit) => {
                 const patient = patients.find((item) => item.id === visit.patientId);
                 return (
-                  <button className="recent-visit" key={visit.id} onClick={() => void openSavedVisit(visit.id)}>
+                  <button className="recent-visit" key={visit.id} disabled={busy} onClick={() => void openSavedVisit(visit.id)}>
                     <span className="avatar">{initials(patient?.nameEn ?? "V")}</span>
                     <span className="recent-person"><strong>{patient?.nameEn ?? visit.patientId}</strong><small>{patient?.village ?? "Patient"} · {asDate(visit.visitDate)}</small></span>
                     <span className="recent-result">{visit.bp ? `${visit.bp.systolic}/${visit.bp.diastolic}` : `${visit.glucose?.value} mg/dL`}</span>
@@ -584,11 +645,11 @@ function ReviewField({ label, value }: { label: string; value: string }) {
   return <div className="review-field"><span>{label}</span><strong>{value}</strong></div>;
 }
 
-function ManualTurnForm({ value, onChange, onSubmit }: { value: string; onChange: (value: string) => void; onSubmit: (event: React.FormEvent<HTMLFormElement>) => void }) {
+function ManualTurnForm({ value, onChange, onSubmit, disabled }: { value: string; onChange: (value: string) => void; onSubmit: (event: React.FormEvent<HTMLFormElement>) => void; disabled: boolean }) {
   return (
     <form className="typed-turn" onSubmit={onSubmit}>
       <label htmlFor="typed-turn">Manual correction or response</label>
-      <div><input id="typed-turn" value={value} onChange={(event) => onChange(event.target.value)} placeholder={'Type a response, e.g. “Change sugar to 115”'} /><button className="button button-outline" type="submit">Send</button></div>
+      <div><input id="typed-turn" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} placeholder={'Type a response, e.g. “Change sugar to 115”'} /><button className="button button-outline" type="submit" disabled={disabled}>Send</button></div>
       <small>Typing is a fallback. Use the same words you would speak.</small>
     </form>
   );

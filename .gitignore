@@ -1,6 +1,9 @@
 node_modules/
 /dist/
 /coverage/
+/dist-e2e/
+/test-results/
+/playwright-report/
 .env
 .env.*
 !.env.example

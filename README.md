@@ -5,7 +5,19 @@ Hackathon. Community health workers can identify a fictional patient, dictate a 
 in English or Kannada, review the extracted measurements and follow-up date, and confirm
 before saving. This is a fictional-data prototype, not a production healthcare product.
 
-## Run locally
+**Live app:** <https://vox-seva-health.vercel.app>. To try it without an account, choose
+**Continue with Local Demo Mode**.
+
+## One-command start
+
+```sh
+docker compose up --build
+```
+
+Open <http://localhost:3000>. **No API keys, account or `.env` file required.** Needs
+Docker with the Compose plugin.
+
+## Run for development
 
 Requires Node 20.19 or later.
 
@@ -85,8 +97,23 @@ VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
 ```
 
-For a Docker build, use the same build-time variables in `.env` and rebuild with
-`docker compose up --build`.
+### Building a Supabase-connected image
+
+Vite writes both values **into the built files at build time**. Setting them on a running
+container does nothing; rebuild after any change. Anyone using the app can read them, so
+use only the project URL and the publishable key. The build stops if it finds a secret
+or `service_role` key.
+
+With Compose, put the values in `.env` (copy `.env.example`), then run
+`docker compose up --build`. Without Compose, pass them as build arguments:
+
+```sh
+docker build \
+  --build-arg VITE_SUPABASE_URL=https://your-project.supabase.co \
+  --build-arg VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key \
+  -t voxseva-health .
+docker run --rm -p 3000:8080 voxseva-health
+```
 
 The app supports email/password registration and sign-in (passwords must be at least
 8 characters), plus Google sign-in/account creation. New email accounts may need to
@@ -122,16 +149,31 @@ regulatory, or production use.
 
 ```sh
 npm run typecheck
-npm test
+npm test                          # unit, integration, voice and database tests
+npm run test:coverage
 npm run build
+npx playwright install chromium   # once
+npm run test:e2e                  # browser tests
 ```
 
-The browser microphone needs HTTPS or localhost in a supported browser. Speech
-recognition may require an internet connection and availability depends on the device.
+The browser microphone needs HTTPS or localhost in a supported browser. Chrome speech
+recognition needs an internet connection, and availability depends on the device.
 See [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) for the automated and manual checks.
 The default test command includes the voice engine, React workflow, authentication,
 and both repositories. Supabase HTTP and speech recognition are simulated in the
 automated workflow tests; they do not establish live microphone or deployed RLS behavior.
+
+## Testing on Android
+
+The live app is served over HTTPS, so you can open it directly in Chrome on the phone.
+To test your local copy instead:
+
+1. Turn on USB debugging on the phone and connect it by cable.
+2. Start the app on the computer.
+3. Run `adb reverse tcp:3000 tcp:3000` (use `tcp:5173 tcp:5173` for `npm run dev`).
+4. Open `http://localhost:3000` in Chrome on the phone.
+
+Over a network address without HTTPS, the microphone and saving do not work.
 
 ## Environment variables
 

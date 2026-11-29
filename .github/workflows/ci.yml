@@ -25,6 +25,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:coverage
       - run: npm run build
+      - name: Install the test browser
+        run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
 
   docker:
     runs-on: ubuntu-latest

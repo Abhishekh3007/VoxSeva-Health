@@ -1,35 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { createSession, processTurn } from "../../src/voice/conversation";
-import type { VoiceSession } from "../../src/voice/types";
+import { IDBFactory } from "fake-indexeddb";
+import { createDemoRepository } from "../../src/repository/demo";
+import { review, turn } from "../support/workflow";
 import { validateVisit } from "../../src/shared/validateVisit";
-
-const patients = [{ id: "P102", name: "Lakshmi", nameEn: "Lakshmi", village: "Byrasandra" }];
-const now = "2026-11-29T10:00:00+05:30";
-const turn = (session: VoiceSession, text: string) => processTurn(session, text, patients, now);
-function reviewed() {
-  let session = createSession("en-IN");
-  for (const text of ["Start patient visit", "P102", "Yes", "BP 120/80, sugar 110, fasting, follow-up 2026-12-04", "Yes", "Yes"]) {
-    session = turn(session, text).session;
-  }
-  return session;
-}
-
-describe("confirmation and persistence validation agree", () => {
-  it.each(["Change BP to 80/120", "Change BP to 301/80", "Change BP to 120/19", "Change glucose to 0.5", "Change sugar to 2001"])("retains good measurements and blocks an invalid correction: %s", text => {
-    const session = turn(reviewed(), text).session;
-    expect(session.draft.bp).toEqual({ systolic: 120, diastolic: 80 });
-    expect(session.draft.glucose?.value).toBe(110);
-    expect(session.voice.reviewConfirmed).toBe(false);
-    expect(turn(session, "Save visit").action).toBeUndefined();
+const repo = () => createDemoRepository(new IDBFactory());
+describe("review confirmation", () => {
+  it("requires voice confirmation and a separate submit", async () => {
+    const r = repo(), s = await review(r);
+    expect((await turn(s, "Submit visit", r)).action).toBeUndefined();
+    expect((await turn(s, "Confirm details", r, "typed")).session.voice.reviewConfirmed).toBe(false);
+    const result = await turn(s, "Confirm details", r);
+    expect(result.action).toBeUndefined();
+    expect(validateVisit((await turn(result.session, "Submit visit", r)).action!.visit)).toMatchObject({ confirmationSource: "voice", observations: "No fever reported" });
   });
-
-  it("requests a valid follow-up again when the visit date moves past it", () => {
-    let result = turn(reviewed(), "Change visit date to 2026-12-05");
-    expect(result.reply).toContain("on or after the visit date");
-    expect(result.session.voice.followUpConfirmed).toBe(false);
-    expect(turn(result.session, "Save visit").action).toBeUndefined();
-    for (const text of ["Change follow-up to 2026-12-06", "Yes", "Yes", "Save visit"]) result = turn(result.session, text);
-    expect(result.action?.visit).toMatchObject({ visitDate: "2026-12-05", followUpDate: "2026-12-06", glucoseContext: "fasting" });
-    expect(() => validateVisit(result.action?.visit)).not.toThrow();
+  it.each(["change observations to Feeling well", "change services to ORS supplied", "change bp to 120 by 80", "change glucose to 110", "change bp to 80 by 120", "change glucose to maybe 110 or 115"])("invalidates confirmation on %s", async words => {
+    const r = repo(), s = (await turn(await review(r), "Confirm details", r)).session;
+    const changed = (await turn(s, words, r)).session;
+    expect(changed.voice.reviewConfirmed).toBe(false);
+    expect((await turn(changed, "Submit visit", r)).action).toBeUndefined();
+  });
+  it("cannot submit a manually changed confirmed snapshot", async () => {
+    const r = repo(), s = (await turn(await review(r), "Confirm details", r)).session;
+    s.draft.observations = "tampered";
+    expect((await turn(s, "Submit visit", r)).action).toBeUndefined();
+  });
+  it("retains good values on unclear corrections and asks context only after glucose", async () => {
+    const r = repo(); let s = await review(r);
+    expect(s.voice.stage).toBe("REVIEW"); expect(s.draft.glucose).toBeUndefined();
+    s = (await turn(s, "change glucose to 110", r)).session;
+    expect(s.voice.awaiting).toBe("glucoseContext");
+    s = (await turn(s, "random", r)).session;
+    s = (await turn(s, "change glucose to 110 or 115", r)).session;
+    expect(s.draft.glucose?.value).toBe(110); expect(s.voice.stage).toBe("CLARIFICATION");
+  });
+  it("requires a new follow-up when a visit date moves past it", async () => {
+    const r = repo(); let s = await review(r);
+    s = (await turn(s, "change follow-up to 2026-12-04", r)).session;
+    s = (await turn(s, "change visit date to 2026-12-05", r)).session;
+    expect(s.draft.followUpDate).toBeUndefined(); expect(s.voice.awaiting).toBe("followUpDate");
   });
 });

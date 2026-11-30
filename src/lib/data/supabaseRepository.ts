@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Patient, Visit, VisitRepository } from "../../shared/contracts";
 import { validateVisit } from "../../shared/validateVisit";
-import type { Database } from "../supabase/client";
+import { VerificationRequiredError } from "../../shared/submissionError";
+import type { Database, Json } from "../supabase/client";
 
 type VisitRow = Database["public"]["Tables"]["visits"]["Row"];
 
@@ -30,11 +31,14 @@ function toVisit(row: VisitRow): Visit {
     ...(row.visit_notes ? { visitNotes: row.visit_notes } : {}),
     confirmedAt: row.verified_at,
     savedAt: row.created_at,
+    ...(row.category ? { category: row.category } : {}),
+    ...Object.fromEntries(["observations", "counselling", "services", "referral", "accompaniment"].flatMap(key => {
+      const value = row[key as keyof VisitRow];
+      return value ? [[key, value]] : [];
+    })),
+    ...(row.correction_of ? { correctionOf: row.correction_of } : {}),
+    ...(row.verification_id ? { verificationId: row.verification_id, confirmationSource: "voice" as const } : {}),
   };
-}
-
-function toPatient(row: { id: string; name: string; village: string }): Patient {
-  return { id: row.id, name: row.name, nameEn: row.name, village: row.village };
 }
 
 export function createSupabaseVisitRepository(client: SupabaseClient<Database> | null): VisitRepository {
@@ -53,74 +57,42 @@ export function createSupabaseVisitRepository(client: SupabaseClient<Database> |
     return user.id;
   }
 
-  async function listPatients(): Promise<Patient[]> {
+  async function checkAccess(): Promise<void> {
     await requireUser();
-    if (!client) throw new Error("Supabase client is not configured.");
-    const { data, error } = await client.from("patients").select("id,name,village").order("name");
-    if (error) throw new Error(`Could not load fictional patients: ${error.message}`);
-    return data.map(toPatient);
-  }
-
-  async function loadVisitBySubmission(ownerId: string, submissionId: string): Promise<Visit | null> {
-    if (!client) throw new Error("Supabase client is not configured.");
-    const { data, error } = await client
-      .from("visits")
-      .select("*")
-      .eq("owner_id", ownerId)
-      .eq("client_submission_id", submissionId)
-      .maybeSingle();
-    if (error) throw new Error(`Could not retrieve the existing visit: ${databaseMessage(error)}`);
-    return data ? toVisit(data) : null;
+    const { data, error } = await client!.rpc("is_active_asha", {});
+    if (error) throw new Error(error.message);
+    if (data !== true) throw new Error("Active ASHA membership required. Ask your administrator to approve your worker account.");
   }
 
   return {
     mode: "supabase",
-
-    async listPatients() {
-      return listPatients();
+    checkAccess,
+    async resolvePatientId(id) {
+      await requireUser();
+      const { data, error } = await client!.rpc("resolve_registry_patient", { p_id: id });
+      if (error) throw new Error(error.message);
+      return data === true;
     },
-
-    async searchPatients(query) {
-      const patients = await listPatients();
-      const folded = query.trim().normalize("NFC").toLowerCase();
-      return patients.filter(
-        (patient) =>
-          patient.name.normalize("NFC").toLowerCase().includes(folded) ||
-          patient.nameEn.normalize("NFC").toLowerCase().includes(folded),
-      );
+    async verifyPatient(id, name, submissionId) {
+      await requireUser();
+      const { data, error } = await client!.rpc("verify_registry_patient", { p_id: id, p_name: name, p_submission_id: submissionId });
+      if (error) throw new Error(error.message);
+      return data as unknown as { patient: Patient; verificationId: string } | null;
     },
-
-    async getPatient(id) {
-      const patients = await listPatients();
-      return patients.find((patient) => patient.id === id) ?? null;
-    },
+    async listPatients() { throw new Error("Registry browsing is disabled. Verify one patient ID and name."); },
+    async searchPatients() { throw new Error("Registry browsing is disabled. Verify one patient ID and name."); },
+    async getPatient() { throw new Error("Registry browsing is disabled. Verify one patient ID and name."); },
 
     async saveVisit(input) {
       const visit = validateVisit(input);
       if (!client) throw new Error("Supabase client is not configured.");
-      const ownerId = await requireUser();
-      const { data, error } = await client
-        .from("visits")
-        .insert({
-          owner_id: ownerId,
-          patient_id: visit.patientId,
-          visit_date: visit.visitDate,
-          bp_systolic: visit.bp?.systolic ?? null,
-          bp_diastolic: visit.bp?.diastolic ?? null,
-          glucose_value: visit.glucose?.value ?? null,
-          glucose_context: visit.glucoseContext ?? null,
-          follow_up_date: visit.followUpDate ?? null,
-          visit_notes: visit.visitNotes ?? null,
-          client_submission_id: visit.submissionId,
-          verified_at: visit.confirmedAt,
-        })
-        .select("*")
-        .single();
+      await requireUser();
+      const { data, error } = await client.rpc("submit_verified_visit", { p_visit: visit as unknown as Json })
+        .abortSignal(AbortSignal.timeout(20_000));
 
       if (error) {
-        if (error.code === "23505") {
-          const existing = await loadVisitBySubmission(ownerId, visit.submissionId);
-          if (existing) return existing;
+        if (error.code === "42501" && error.message === "Valid worker and patient verification required") {
+          throw new VerificationRequiredError(error.message);
         }
         throw new Error(`Could not save visit: ${databaseMessage(error)}`);
       }
@@ -129,7 +101,7 @@ export function createSupabaseVisitRepository(client: SupabaseClient<Database> |
     },
 
     async listVisits(patientId) {
-      await requireUser();
+      await checkAccess();
       if (!client) throw new Error("Supabase client is not configured.");
       let query = client
         .from("visits")
@@ -143,7 +115,7 @@ export function createSupabaseVisitRepository(client: SupabaseClient<Database> |
     },
 
     async getVisit(id) {
-      await requireUser();
+      await checkAccess();
       if (!client) throw new Error("Supabase client is not configured.");
       const { data, error } = await client.from("visits").select("*").eq("id", id).maybeSingle();
       if (error) throw new Error(`Could not load saved visit: ${error.message}`);

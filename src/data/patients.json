@@ -1,5 +1,5 @@
 [
-  { "id": "P101", "name": "ಮೀನಾ", "nameEn": "Meena", "village": "Hosahalli" },
-  { "id": "P102", "name": "ಲಕ್ಷ್ಮಿ", "nameEn": "Lakshmi", "village": "Byrasandra" },
-  { "id": "P103", "name": "ಸವಿತಾ", "nameEn": "Savitha", "village": "Doddakere" }
+  { "id": "P101", "name": "ಮೀನಾ", "nameEn": "Meena", "nameVariants": ["ಮೀನಾ", "Meena", "Mina"], "village": "Hosahalli" },
+  { "id": "P102", "name": "ಲಕ್ಷ್ಮಿ", "nameEn": "Lakshmi", "nameVariants": ["ಲಕ್ಷ್ಮಿ", "ಲಕ್ಷ್ಮೀ", "Lakshmi", "Laxmi"], "village": "Byrasandra" },
+  { "id": "P103", "name": "ಸವಿತಾ", "nameEn": "Savitha", "nameVariants": ["ಸವಿತಾ", "Savitha", "Savita"], "village": "Doddakere" }
 ]

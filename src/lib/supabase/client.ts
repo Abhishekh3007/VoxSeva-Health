@@ -27,6 +27,15 @@ export interface Database {
           client_submission_id: string;
           verified_at: string;
           created_at: string;
+          category: "household" | "maternal-newborn" | "immunisation" | null;
+          observations: string | null;
+          counselling: string | null;
+          services: string | null;
+          referral: string | null;
+          accompaniment: string | null;
+          correction_of: string | null;
+          verification_id: string | null;
+          request_payload: Json | null;
         };
         Insert: {
           id?: string;
@@ -56,7 +65,12 @@ export interface Database {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      is_active_asha: { Args: Record<string, never>; Returns: boolean };
+      resolve_registry_patient: { Args: { p_id: string }; Returns: boolean };
+      verify_registry_patient: { Args: { p_id: string; p_name: string; p_submission_id: string }; Returns: Json };
+      submit_verified_visit: { Args: { p_visit: Json }; Returns: Database["public"]["Tables"]["visits"]["Row"] };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

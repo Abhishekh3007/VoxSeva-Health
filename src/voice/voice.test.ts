@@ -1,30 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Patient } from "../shared/contracts";
-import type { VoiceSession } from "./types";
 import { normalizeTranscript, parseUtterance } from "./parser";
-import { createSession, processRecognitionFailure, processTurn } from "./conversation";
 import { kolkataDate, resolveFollowUp } from "./dates";
 import { createAudioCoordinator } from "./audio";
 import { createSpeechController, detectMicrophoneCapability, type RecognitionEngine } from "./speech";
 import { createSpeaker, selectVoice, type SpeakerEnvironment } from "./speaker";
 
 const now = "2026-11-28T10:00:00+05:30";
-const patients: Patient[] = [
-  { id: "P102", name: "ಲಕ್ಷ್ಮಿ", nameEn: "Lakshmi", village: "Demo A", age: 40 },
-  { id: "P103", name: "ಲಕ್ಷ್ಮಿ ದೇವಿ", nameEn: "Lakshmi Devi", village: "Demo B", age: 52 },
-];
-function turn(session: VoiceSession, text: string) { return processTurn(session, text, patients, now); }
-function capture(): VoiceSession {
-  let session = createSession("en-IN", "test-submission");
-  for (const text of ["Start patient visit", "Lakshmi", "Yes"]) session = turn(session, text).session;
-  return session;
-}
-function reviewed(): VoiceSession {
-  let session = capture();
-  for (const text of ["BP 120 by 80, sugar 110, follow-up Friday", "Random", "Yes", "Yes"]) session = turn(session, text).session;
-  return session;
-}
-
 describe("voice parser", () => {
   it.each(["BP 120 by 80", "blood pressure 120 over 80", "ರಕ್ತದೊತ್ತಡ ೧೨೦/೮೦", "B.P. 120/80"])("parses pressure: %s", text => {
     expect(parseUtterance(text)).toMatchObject({ intent: "record_visit", bp: { systolic: 120, diastolic: 80 } });
@@ -83,129 +64,6 @@ describe("calendar resolution", () => {
   });
   it("requires timezone-qualified clocks", () => {
     expect(kolkataDate("2026-11-28T12:00:00")).toBeUndefined();
-  });
-});
-
-describe("conversation reducer", () => {
-  it("requires patient identity confirmation before observations", () => {
-    let session = turn(createSession("en-IN", "id"), "Start patient visit").session;
-    const selected = turn(session, "Lakshmi");
-    expect(selected.reply).toContain("P102");
-    expect(selected.session.patientConfirmed).toBe(false);
-    session = turn(selected.session, "BP 120/80").session;
-    expect(session.draft.bp).toBeUndefined();
-  });
-  it("returns multiple matches and requires an ID", () => {
-    const session = turn(createSession("en-IN", "id"), "Start patient visit").session;
-    const result = turn(session, "Laksh");
-    expect(result.candidates).toHaveLength(2);
-    expect(result.session.draft.patientId).toBeUndefined();
-    expect(turn(result.session, "P103").session.draft.patientId).toBe("P103");
-  });
-  it("asks for glucose context, date confirmation, and review before save", () => {
-    const observation = turn(capture(), "BP 120 by 80, sugar 110, follow-up Friday");
-    expect(observation.reply).toContain("fasting, random, or after food");
-    const context = turn(observation.session, "Random");
-    expect(context.reply).toContain("2026-12-04");
-    const review = turn(context.session, "Yes");
-    expect(review.reply).toContain("120 by 80");
-    expect(review.session.voice.stage).toBe("REVIEW");
-    expect(review.action).toBeUndefined();
-    const confirmed = turn(review.session, "Yes");
-    expect(confirmed.action).toBeUndefined();
-    const saved = turn(confirmed.session, "Save visit");
-    expect(saved.action).toMatchObject({ type: "SAVE_VISIT", visit: { patientId: "P102", glucose: { value: 110 }, submissionId: "test-submission" }, metadata: { glucoseContext: "random", followUpDate: "2026-12-04" } });
-    expect(saved.confirmedVisit).toEqual(saved.action?.visit);
-    expect(saved.session.voice.stage).toBe("SAVE_REQUESTED");
-    expect(saved.session.status).toBe("processing");
-    expect(turn(saved.session, "Save visit").action).toBeUndefined();
-  });
-  it("invalidates the review after a correction and requires confirmation again", () => {
-    const corrected = turn(reviewed(), "Change sugar to 115");
-    expect(corrected.reply).toContain("Blood glucose updated to 115");
-    expect(corrected.session.draft.glucose?.value).toBe(115);
-    expect(corrected.session.voice.reviewConfirmed).toBe(false);
-    expect(turn(corrected.session, "Save visit").action).toBeUndefined();
-    expect(turn(turn(corrected.session, "Yes").session, "Save visit").action?.visit.glucose?.value).toBe(115);
-  });
-  it("preserves good values and blocks saving when a correction is ambiguous", () => {
-    const result = turn(reviewed(), "Change sugar to 110 or 115");
-    expect(result.session.draft.glucose?.value).toBe(110);
-    expect(result.session.voice.issues.glucose).toBeTruthy();
-    expect(turn(result.session, "Save visit").action).toBeUndefined();
-  });
-  it("asks for missing follow-up and accepts a contextual date answer", () => {
-    const result = turn(capture(), "BP 120/80, sugar 110 random");
-    expect(result.session.voice.awaiting).toBe("followUpDate");
-    expect(turn(result.session, "Friday").reply).toContain("2026-12-04");
-    const dated = turn(result.session, "2026-12-04");
-    expect(dated.session.voice.followUpDate).toBe("2026-12-04");
-    expect(dated.session.draft.visitDate).toBe("2026-11-28");
-  });
-  it("does not invent a date for next Friday", () => {
-    const result = turn(capture(), "BP 120/80, sugar 110 random, follow-up next Friday");
-    expect(result.session.voice.followUpDate).toBeUndefined();
-    expect(result.reply).toContain("Which date");
-  });
-  it("reconfirms a changed follow-up", () => {
-    const result = turn(reviewed(), "Change follow-up to 2026-12-05");
-    expect(result.session.voice.followUpConfirmed).toBe(false);
-    expect(result.reply).toContain("2026-12-05");
-    expect(turn(result.session, "Save visit").action).toBeUndefined();
-  });
-  it("rejects an unsupported command with an example and retains the draft", () => {
-    const session = reviewed();
-    const result = turn(session, "Order a pizza");
-    expect(result.reply).toContain("supported command");
-    expect(result.session.draft).toEqual(session.draft);
-  });
-  it("blocks premature save and unconfirmed data on a plain shared session", () => {
-    expect(turn(capture(), "Save visit").confirmedVisit).toBeUndefined();
-    const full = reviewed();
-    const { voice: _voice, ...plain } = full;
-    expect(processTurn(plain, "Save visit", patients, now).action).toBeUndefined();
-  });
-  it("blocks manual draft changes made after review confirmation", () => {
-    const session = reviewed();
-    session.draft.glucose = { value: 115, unit: "mg/dL" };
-    expect(turn(session, "Save visit").action).toBeUndefined();
-  });
-  it("selects again when patient identity is rejected", () => {
-    let session = turn(createSession("en-IN", "id"), "Start patient visit").session;
-    session = turn(session, "Lakshmi").session;
-    const rejected = turn(session, "No");
-    expect(rejected.session.voice.stage).toBe("PATIENT_SELECTION");
-    expect(rejected.session.draft.patientId).toBeUndefined();
-    expect(rejected.session.patientConfirmed).toBe(false);
-  });
-  it("counts consecutive ambiguous turns and recovers with a clear correction", () => {
-    let session = turn(reviewed(), "Change sugar to 110 or 115").session;
-    const retry = turn(session, "Change sugar to 110 or 115");
-    expect(retry.reply).toContain("manual correction");
-    session = turn(retry.session, "Change sugar to 115").session;
-    expect(session.voice.issues.glucose).toBeUndefined();
-    expect(session.voice.failedAttempts).toBe(0);
-    expect(session.draft.glucose?.value).toBe(115);
-  });
-  it("is deterministic and does not mutate its inputs", () => {
-    const session = reviewed();
-    const before = JSON.stringify(session);
-    const first = turn(session, "Change sugar to 115");
-    expect(turn(session, "Change sugar to 115")).toEqual(first);
-    expect(JSON.stringify(session)).toBe(before);
-  });
-  it("retains data after two failed recognition attempts", () => {
-    const original = reviewed();
-    const first = processRecognitionFailure(original, "no-speech");
-    const second = processRecognitionFailure(first.session, "no-speech");
-    expect(second.reply).toContain("manual correction");
-    expect(second.session.draft).toEqual(original.draft);
-  });
-  it("cancels without triggering save", () => {
-    const result = turn(reviewed(), "Cancel");
-    expect(result.session.voice.stage).toBe("IDLE");
-    expect(result.session.draft.patientId).toBeUndefined();
-    expect(result.action).toBeUndefined();
   });
 });
 

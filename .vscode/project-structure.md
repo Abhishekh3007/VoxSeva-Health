@@ -9,51 +9,147 @@ This file maintains an up-to-date list of project files and structure.
     - 📄 `.github\workflows\ci.yml` (Unknown)
 - 📁 `.vscode/`
   - 📄 `.vscode\project-structure.md` (Markdown)
+- 📁 `coverage/`
+  - 📁 `coverage\lcov-report/`
+    - 📁 `coverage\lcov-report\src/`
+      - 📁 `coverage\lcov-report\src\components/`
+        - 📄 `coverage\lcov-report\src\components\AuthScreen.tsx.html` (HTML)
+        - 📄 `coverage\lcov-report\src\components\index.html` (HTML)
+      - 📁 `coverage\lcov-report\src\lib/`
+        - 📁 `coverage\lcov-report\src\lib\data/`
+          - 📄 `coverage\lcov-report\src\lib\data\index.html` (HTML)
+          - 📄 `coverage\lcov-report\src\lib\data\localRepository.ts.html` (HTML)
+          - 📄 `coverage\lcov-report\src\lib\data\supabaseRepository.ts.html` (HTML)
+          - 📄 `coverage\lcov-report\src\lib\data\visitRepository.ts.html` (HTML)
+        - 📁 `coverage\lcov-report\src\lib\supabase/`
+          - 📄 `coverage\lcov-report\src\lib\supabase\client.ts.html` (HTML)
+          - 📄 `coverage\lcov-report\src\lib\supabase\index.html` (HTML)
+      - 📁 `coverage\lcov-report\src\repository/`
+        - 📄 `coverage\lcov-report\src\repository\demo.ts.html` (HTML)
+        - 📄 `coverage\lcov-report\src\repository\index.html` (HTML)
+        - 📄 `coverage\lcov-report\src\repository\index.ts.html` (HTML)
+      - 📁 `coverage\lcov-report\src\shared/`
+        - 📄 `coverage\lcov-report\src\shared\contracts.ts.html` (HTML)
+        - 📄 `coverage\lcov-report\src\shared\index.html` (HTML)
+        - 📄 `coverage\lcov-report\src\shared\secretKey.ts.html` (HTML)
+        - 📄 `coverage\lcov-report\src\shared\validateVisit.ts.html` (HTML)
+      - 📁 `coverage\lcov-report\src\voice/`
+        - 📄 `coverage\lcov-report\src\voice\audio.ts.html` (HTML)
+        - 📄 `coverage\lcov-report\src\voice\conversation.ts.html` (HTML)
+        - 📄 `coverage\lcov-report\src\voice\dates.ts.html` (HTML)
+        - 📄 `coverage\lcov-report\src\voice\index.html` (HTML)
+        - 📄 `coverage\lcov-report\src\voice\parser.ts.html` (HTML)
+        - 📄 `coverage\lcov-report\src\voice\speaker.ts.html` (HTML)
+        - 📄 `coverage\lcov-report\src\voice\speech.ts.html` (HTML)
+        - 📄 `coverage\lcov-report\src\voice\types.ts.html` (HTML)
+      - 📄 `coverage\lcov-report\src\App.tsx.html` (HTML)
+      - 📄 `coverage\lcov-report\src\index.html` (HTML)
+      - 📄 `coverage\lcov-report\src\main.tsx.html` (HTML)
+      - 📄 `coverage\lcov-report\src\vite-env.d.ts.html` (HTML)
+    - 📄 `coverage\lcov-report\base.css` (CSS)
+    - 📄 `coverage\lcov-report\block-navigation.js` (JavaScript)
+    - 📄 `coverage\lcov-report\favicon.png` (Unknown)
+    - 📄 `coverage\lcov-report\index.html` (HTML)
+    - 📄 `coverage\lcov-report\prettify.css` (CSS)
+    - 📄 `coverage\lcov-report\prettify.js` (JavaScript)
+    - 📄 `coverage\lcov-report\sort-arrow-sprite.png` (Unknown)
+    - 📄 `coverage\lcov-report\sorter.js` (JavaScript)
+  - 📄 `coverage\lcov.info` (Unknown)
+- 📁 `dist-e2e/`
+  - 📁 `dist-e2e\assets/`
+    - 📄 `dist-e2e\assets\index-DDNIRwvc.css` (CSS)
+    - 📄 `dist-e2e\assets\index-g-FO54F3.js` (JavaScript)
+  - 📄 `dist-e2e\icon.svg` (Unknown)
+  - 📄 `dist-e2e\index.html` (HTML)
+  - 📄 `dist-e2e\manifest.webmanifest` (Unknown)
+  - 📄 `dist-e2e\sw.js` (JavaScript)
+- 📁 `dist-e2e-connected/`
+  - 📁 `dist-e2e-connected\assets/`
+    - 📄 `dist-e2e-connected\assets\index-B8KUjgB7.js` (JavaScript)
+    - 📄 `dist-e2e-connected\assets\index-DDNIRwvc.css` (CSS)
+  - 📄 `dist-e2e-connected\icon.svg` (Unknown)
+  - 📄 `dist-e2e-connected\index.html` (HTML)
+  - 📄 `dist-e2e-connected\manifest.webmanifest` (Unknown)
+  - 📄 `dist-e2e-connected\sw.js` (JavaScript)
 - 📁 `docs/`
+  - 📁 `docs\submission/`
+    - 📄 `docs\submission\build-deck.mjs` (Unknown)
+    - 📄 `docs\submission\COMPLIANCE.md` (Markdown)
+    - 📄 `docs\submission\pitch-deck.html` (HTML)
+    - 📄 `docs\submission\pitch-deck.pdf` (Unknown)
+    - 📄 `docs\submission\video-script.md` (Markdown)
   - 📄 `docs\CONTRACTS.md` (Markdown)
   - 📄 `docs\TEST_PLAN.md` (Markdown)
 - 📁 `public/`
   - 📄 `public\icon.svg` (Unknown)
   - 📄 `public\manifest.webmanifest` (Unknown)
   - 📄 `public\sw.js` (JavaScript)
+- 📁 `scripts/`
+  - 📄 `scripts\probe-hosted.mjs` (Unknown)
+  - 📄 `scripts\smoke-container.mjs` (Unknown)
 - 📁 `src/`
   - 📁 `src\components/`
     - 📄 `src\components\.gitkeep` (Unknown)
+    - 📄 `src\components\AuthScreen.tsx` (React TypeScript)
+      - *Imports:* `react`, `@supabase/supabase-js`, `../lib/supabase/client`, `../shared/contracts`
+      - *Exports:* `AuthScreen`
   - 📁 `src\data/`
     - 📄 `src\data\patients.json` (JSON)
+  - 📁 `src\lib/`
+    - 📁 `src\lib\data/`
+      - 📄 `src\lib\data\localRepository.ts` (TypeScript)
+        - *Imports:* `../../data/patients.json`, `../../shared/contracts`, `../../shared/validateVisit`, `../../shared/identity`, `../../voice/parser`
+        - *Exports:* `createLocalVisitRepository`
+      - 📄 `src\lib\data\supabaseRepository.ts` (TypeScript)
+        - *Imports:* `@supabase/supabase-js`, `../../shared/contracts`, `../../shared/validateVisit`, `../../shared/submissionError`, `../supabase/client`
+        - *Exports:* `createSupabaseVisitRepository`
+      - 📄 `src\lib\data\visitRepository.ts` (TypeScript)
+        - *Imports:* `../../shared/contracts`, `../../repository`
+        - *Exports:* `VisitRepository`, `createVisitRepository`, `ConfirmedVisit`, `Visit`
+    - 📁 `src\lib\supabase/`
+      - 📄 `src\lib\supabase\client.ts` (TypeScript)
+        - *Imports:* `@supabase/supabase-js`, `../../shared/secretKey`
+        - *Exports:* `Json`
   - 📁 `src\pages/`
     - 📄 `src\pages\.gitkeep` (Unknown)
   - 📁 `src\repository/`
     - 📄 `src\repository\demo.ts` (TypeScript)
-      - *Imports:* `../data/patients.json`, `../shared/contracts`, `../shared/validateVisit`
+      - *Imports:* `../lib/data/localRepository`
       - *Exports:* `createDemoRepository`
     - 📄 `src\repository\index.ts` (TypeScript)
-      - *Imports:* `../shared/contracts`, `./demo`
+      - *Imports:* `../shared/contracts`, `../lib/supabase/client`, `../lib/data/localRepository`, `../lib/data/supabaseRepository`, `../lib/supabase/client`
       - *Exports:* `createRepository`
   - 📁 `src\shared/`
     - 📄 `src\shared\contracts.ts` (TypeScript)
+    - 📄 `src\shared\identity.ts` (TypeScript)
+    - 📄 `src\shared\localization.ts` (TypeScript)
+      - *Imports:* `./contracts`
+      - *Exports:* `translate`
     - 📄 `src\shared\secretKey.ts` (TypeScript)
       - *Exports:* `isSecretKey`
+    - 📄 `src\shared\submissionError.ts` (TypeScript)
+      - *Exports:* `VerificationRequiredError`
     - 📄 `src\shared\validateVisit.ts` (TypeScript)
       - *Imports:* `./contracts`
       - *Exports:* `validateVisit`
   - 📁 `src\styles/`
     - 📄 `src\styles\.gitkeep` (Unknown)
+    - 📄 `src\styles\app.css` (CSS)
   - 📁 `src\voice/`
     - 📄 `src\voice\audio.ts` (TypeScript)
       - *Exports:* `createAudioCoordinator`
     - 📄 `src\voice\conversation.ts` (TypeScript)
-      - *Imports:* `../shared/contracts`, `./types`, `./parser`, `./dates`
-      - *Exports:* `createSession`, `processRecognitionFailure`, `processTurn`
+      - *Imports:* `../shared/contracts`, `./types`, `./parser`, `./dates`, `../shared/validateVisit`
+      - *Exports:* `createSession`, `reviewText`, `processRecognitionFailure`, `processTurn`
     - 📄 `src\voice\dates.ts` (TypeScript)
       - *Exports:* `kolkataDate`, `validDate`, `resolveFollowUp`
     - 📄 `src\voice\parser.ts` (TypeScript)
       - *Imports:* `./types`, `./dates`
-      - *Exports:* `normalizeTranscript`, `parseUtterance`
+      - *Exports:* `normalizeTranscript`, `parseUtterance`, `parsePatientId`
     - 📄 `src\voice\README.md` (Markdown)
     - 📄 `src\voice\speaker.ts` (TypeScript)
       - *Imports:* `./types`, `./audio`
-      - *Exports:* `selectVoice`, `createSpeaker`
+      - *Exports:* `selectVoice`, `getVoiceCapability`, `createSpeaker`
     - 📄 `src\voice\speech.ts` (TypeScript)
       - *Imports:* `../shared/contracts`, `./types`, `./audio`
       - *Exports:* `detectMicrophoneCapability`, `mapRecognitionError`, `createSpeechController`
@@ -64,25 +160,65 @@ This file maintains an up-to-date list of project files and structure.
     - 📄 `src\voice\voice.test.ts` (TypeScript)
       - *Imports:* `vitest`, `../shared/contracts`, `./types`, `./parser`, `./conversation`, `./dates`, `./audio`, `./speech`, `./speaker`
   - 📄 `src\App.tsx` (React TypeScript)
-    - *Imports:* `react`, `./shared/contracts`
+    - *Imports:* `react`, `@supabase/supabase-js`, `./shared/contracts`, `./components/AuthScreen`, `./lib/supabase/client`, `./voice/conversation`, `./voice/types`, `./voice/speech`, `./voice/speaker`, `./styles/app.css`, `./shared/localization`, `./shared/submissionError`, `./shared/contracts`
     - *Exports:* `App`
   - 📄 `src\main.tsx` (React TypeScript)
-    - *Imports:* `react`, `react-dom/client`, `./App`, `./repository`
+    - *Imports:* `react`, `react-dom/client`, `./App`, `./repository`, `./lib/data/localRepository`
   - 📄 `src\vite-env.d.ts` (TypeScript)
+- 📁 `supabase/`
+  - 📁 `supabase\migrations/`
+    - 📄 `supabase\migrations\20261128000000_voxseva_visits.sql` (Unknown)
+    - 📄 `supabase\migrations\20261128142000_require_worker_accounts.sql` (Unknown)
+    - 📄 `supabase\migrations\20261129000000_preserve_visit_notes.sql` (Unknown)
+    - 📄 `supabase\migrations\20261129100000_ensure_demo_patients.sql` (Unknown)
+    - 📄 `supabase\migrations\20261130000000_verified_asha_workflow.sql` (Unknown)
+  - 📄 `supabase\config.toml` (Unknown)
+  - 📄 `supabase\seed.sql` (Unknown)
+- 📁 `test-results/`
+  - 📄 `test-results\.last-run.json` (JSON)
 - 📁 `tests/`
+  - 📁 `tests\e2e/`
+    - 📄 `tests\e2e\build.ts` (TypeScript)
+      - *Imports:* `node:child_process`
+      - *Exports:* `build`
+    - 📄 `tests\e2e\voice.spec.ts` (TypeScript)
+      - *Imports:* `node:fs`, `node:path`, `@playwright/test`, `../../src/shared/localization`, `../../src/shared/contracts`
   - 📁 `tests\integration/`
     - 📄 `tests\integration\app.test.tsx` (React TypeScript)
-      - *Imports:* `@testing-library/react`, `fake-indexeddb`, `vitest`, `../../src/App`, `../../src/repository/demo`
+      - *Imports:* `@testing-library/react`, `fake-indexeddb`, `vitest`, `../../src/App`, `../../src/repository/demo`, `../support/connected`, `../support/ui`
+    - 📄 `tests\integration\authScreen.test.tsx` (React TypeScript)
+      - *Imports:* `@testing-library/react`, `vitest`, `../../src/components/AuthScreen`, `../support/connected`
     - 📄 `tests\integration\storage.test.ts` (TypeScript)
-      - *Imports:* `fake-indexeddb`, `vitest`, `../../src/repository/demo`, `../../src/shared/contracts`
+      - *Imports:* `fake-indexeddb`, `vitest`, `../../src/repository/demo`, `../support/workflow`, `../../src/shared/contracts`
+    - 📄 `tests\integration\supabaseRepository.test.ts` (TypeScript)
+      - *Imports:* `vitest`, `../support/connected`, `../support/workflow`
+    - 📄 `tests\integration\supabaseSql.test.ts` (TypeScript)
+      - *Imports:* `node:fs`, `@electric-sql/pglite`, `vitest`, `../../src/data/patients.json`
+    - 📄 `tests\integration\voiceWorkflow.test.tsx` (React TypeScript)
+      - *Imports:* `@testing-library/react`, `fake-indexeddb`, `vitest`, `../../src/App`, `../../src/repository/demo`, `../support/connected`, `../support/ui`, `../../src/shared/localization`, `../../src/shared/submissionError`
+  - 📁 `tests\support/`
+    - 📄 `tests\support\connected.ts` (TypeScript)
+      - *Imports:* `@supabase/supabase-js`, `vitest`, `../../src/lib/supabase/client`, `../../src/lib/data/supabaseRepository`, `../../src/shared/identity`
+      - *Exports:* `connectedFixture`
+    - 📄 `tests\support\ui.ts` (TypeScript)
+      - *Imports:* `@testing-library/react`, `vitest`, `../../src/voice/speech`, `../../src/shared/localization`, `../../src/shared/contracts`, `vitest`
+      - *Exports:* `Recognition`, `installSpeech`, `begin`, `say`, `type`, `reviewUI`
+    - 📄 `tests\support\workflow.ts` (TypeScript)
+      - *Imports:* `../../src/voice/conversation`, `../../src/shared/contracts`, `../../src/voice/types`
+      - *Exports:* `capture`, `review`, `confirmed`
   - 📁 `tests\unit/`
+    - 📄 `tests\unit\configuration.test.ts` (TypeScript)
+      - *Imports:* `vitest`
+    - 📄 `tests\unit\confirmation.test.ts` (TypeScript)
+      - *Imports:* `vitest`, `fake-indexeddb`, `../../src/repository/demo`, `../support/workflow`, `../../src/shared/validateVisit`
+    - 📄 `tests\unit\kannadaWorkflow.test.ts` (TypeScript)
+      - *Imports:* `vitest`, `fake-indexeddb`, `../../src/repository/demo`, `../../src/voice/conversation`, `../../src/voice/parser`, `../support/workflow`
     - 📄 `tests\unit\parser.test.ts` (TypeScript)
       - *Imports:* `vitest`, `../../src/voice/parser`
     - 📄 `tests\unit\secretKey.test.ts` (TypeScript)
       - *Imports:* `vitest`, `../../src/shared/secretKey`
-  - 📄 `tests\pending.test.ts` (TypeScript)
-    - *Imports:* `vitest`
 - 📄 `.dockerignore` (Unknown)
+- 📄 `.env` (Unknown)
 - 📄 `.env.example` (Unknown)
 - 📄 `.gitignore` (Unknown)
 - 📄 `docker-compose.yml` (Unknown)
@@ -91,12 +227,14 @@ This file maintains an up-to-date list of project files and structure.
 - 📄 `nginx.conf` (Unknown)
 - 📄 `package-lock.json` (JSON)
 - 📄 `package.json` (JSON)
+- 📄 `playwright.config.ts` (TypeScript)
+  - *Imports:* `@playwright/test`
 - 📄 `README.md` (Markdown)
 - 📄 `tsconfig.json` (JSON)
 - 📄 `vite.config.ts` (TypeScript)
-  - *Imports:* `@vitejs/plugin-react`, `vite`, `./src/shared/secretKey`
+  - *Imports:* `@vitejs/plugin-react`, `vite`, `./src/shared/secretKey.ts`
 - 📄 `vitest.config.ts` (TypeScript)
   - *Imports:* `vitest/config`
 
 ---
-Last updated: 2026-11-29T04:40:23.788Z
+Last updated: 2026-11-30T04:20:07.034Z

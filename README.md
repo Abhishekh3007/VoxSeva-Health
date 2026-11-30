@@ -1,19 +1,16 @@
 # VoxSeva Health
 
-A mobile-first, voice-first visit documentation prototype for the Scaler × Wispr
-Hackathon. Community health workers can identify a fictional patient, dictate a visit
-in English or Kannada, review the extracted measurements and follow-up date, and confirm
-before saving. This is a fictional-data prototype, not a production healthcare product.
+A React, TypeScript and Supabase prototype for ASHA visit documentation. Kannada
+is the default input, interface and reply language; English is selectable before
+a visit. The worker reports observations and work performed. The assistant does
+not generate diagnoses, prescriptions or treatments.
 
-Kannada (`kn-IN`) is the default conversation and interface language; English is
-selectable before a visit. Patient IDs are internal fictional demo identifiers,
-not government IDs. There is no government portal integration or patient registration.
-
-**Speech availability:** recognition requests `kn-IN`, but accuracy and mixed-language
-audio require testing on the actual device. The app detects installed Kannada TTS
-voices, including voices loaded asynchronously. Without one, it explicitly shows
-Kannada text only and never substitutes English audio. The current development
-browser has English voices only; real Kannada microphone/TTS validation is outstanding.
+The three seeded fictional patients represent a **mock, read-only government
+registry**. There is no government-system integration, patient registration or
+patient account. Connected mode requires an active, administrator-approved ASHA
+worker. Public account creation and Google account creation have been removed
+from the app. Judges can use the explicitly labelled **fictional Local Demo Mode**
+without accounts, keys or a backend.
 
 ## Run locally
 
@@ -21,189 +18,191 @@ Requires Node 20.19 or later.
 
 ```sh
 npm ci
-npm run dev
+npm run dev:demo
 ```
 
-Open <http://localhost:5173>. With both Supabase variables unset, the app starts in
-**Local Demo Mode** and stores visits in IndexedDB. Refreshing the page does not remove
-those records. The browser's speech-recognition support, microphone permission, and
-internet requirements vary; typed input is available as a fallback.
-
-To force the no-credentials workflow even when a configured `.env` exists, run
-`npm run dev:demo`. Use `npm run build:demo` for a local-only production bundle.
-The normal `dev` and `build` commands use the configured environment.
-
-Run the production build with `npm run build`, or use Docker:
-
-```sh
-docker compose up --build
-```
-
-Open <http://localhost:3000>.
-
-To build and run Docker in local mode with the empty example settings:
+Open <http://localhost:5173>. Demo visits persist in this browser's IndexedDB.
+Normal `npm run dev` and `npm run build` use configured Supabase settings.
+`npm run build:demo` forces the no-key bundle even if a local configuration exists.
 
 ```sh
 docker compose --env-file .env.example up --build -d --wait
 ```
 
-The container serves the Vite production bundle through nginx; it does not run a
-second backend. Supabase settings are build-time values, so changing them requires
-a rebuild. `PORT` changes the Compose host port (default `3000`).
+Open <http://localhost:3000>. For an explicitly empty, clean image:
+
+```sh
+docker build --no-cache --build-arg VITE_SUPABASE_URL= --build-arg VITE_SUPABASE_PUBLISHABLE_KEY= -t voxseva-demo .
+docker run --rm -p 3000:8080 voxseva-demo
+```
+
+The container runs unprivileged Nginx on port 8080. The build context excludes
+environment files. No provider secret is needed. Supabase validation runs in
+PostgreSQL functions; there is no Express server.
 
 ## Complete a visit
 
-The default Kannada path uses one microphone tap for each response:
+Tap the microphone once per response; wait for the assistant to finish.
 
-1. Press **ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ**, then say `ರೋಗಿಯ ಐಡಿ ಪಿ ಒಂದು ಸೊನ್ನೆ ಎರಡು`.
-   `P102`, `P one zero two`, and `Patient ID P 102` also normalize to the exact P102.
-   Unclear or multiple IDs require a retry; no fuzzy ID substitution occurs.
-2. Verify Lakshmi / P102 / Byrasandra and say `ಹೌದು`.
-3. Say `ಬಿಪಿ ನೂರ ಇಪ್ಪತ್ತು ಬೈ ಎಂಬತ್ತು, ಶುಗರ್ ನೂರ ಹತ್ತು, ಮುಂದಿನ ಭೇಟಿ ಶುಕ್ರವಾರ`.
-4. Answer the glucose-context question with `ರ್ಯಾಂಡಮ್`, then confirm the displayed
-   exact follow-up date with `ಹೌದು`. Weekdays resolve relative to the current IST date;
-   a same-day weekday requires clarification.
-5. Add observations with `ಟಿಪ್ಪಣಿ ರೋಗಿಗೆ ದಣಿವು ಇದೆ`. Notes are unstructured worker
-   observations, shown and read back for review, then persisted with the visit.
-   Keep extra observations in separate comma/semicolon clauses or start a new turn
-   with `ಟಿಪ್ಪಣಿ` / `Note`. Extra words embedded inside a measurement clause are not
-   saved as notes; the assistant explicitly asks that these be repeated as a note.
-6. Correct with `ಶುಗರ್ ನೂರ ಹದಿನೈದು ಮಾಡು`, confirm the revised summary with `ಹೌದು`,
-   then say `ಭೇಟಿಯ ವಿವರಗಳನ್ನು ಉಳಿಸಿ`.
+1. Press **ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ** / **Begin visit**. Say the existing ID:
+   `ಪಿ ಒಂದು ಸೊನ್ನೆ ಎರಡು`, `P one zero two`, `P102`, or `ಪಿ ೧೦೨`.
+   One exact normalized ID is required. Unknown, partial or multiple IDs are retried.
+2. The assistant asks for the name **without first showing or speaking it**.
+   Say `ಲಕ್ಷ್ಮಿ` or `Lakshmi`. A wrong name, partial name or `yes` /
+   `ಹೌದು` cannot unlock capture. Matching uses only explicit seeded variants
+   in [the fixture](src/data/patients.json) and the private server alias table.
+3. Choose a category: `ಸಾಮಾನ್ಯ ಮನೆ ಭೇಟಿ` / `general household`,
+   `ತಾಯಿ ಮತ್ತು ನವಜಾತ ಶಿಶು ಭೇಟಿ` / `maternal newborn`, or
+   `ಲಸಿಕೆ` / `immunisation`.
+4. Answer the category-specific observation question, then report counselling,
+   services or supplies actually provided, referrals, and accompaniment.
+   Report “none” / “ಇಲ್ಲ” if there are no observations. Other fields are optional:
+   `skip` / `ಬಿಡಿ` leaves them unrecorded.
+5. BP and glucose are optional. For BP, say both numbers in one response:
+   `ಬಿಪಿ ನೂರ ಇಪ್ಪತ್ತು ಬೈ ಎಂಬತ್ತು` / `BP 120 by 80`.
+   For glucose, say `ಶುಗರ್ ನೂರ ಹತ್ತು` / `sugar 110`. Only then is context
+   required: `ಖಾಲಿ ಹೊಟ್ಟೆ` / `fasting`, `ರ್ಯಾಂಡಮ್` / `random`,
+   or `ಊಟದ ನಂತರ` / `after food`.
+6. Report an optional follow-up date or skip it. Dates use YYYY-MM-DD; weekdays
+   resolve from the current IST date and the exact date is included in the read-back.
+   The visit date defaults to today in IST. Unclear values are retried, never guessed.
+7. Listen to the complete read-back. Correct one field, for example
+   `change observations to No fever reported`, `change services to ORS supplied`,
+   `change sugar to 115`, `change follow-up to 2026-12-04`, or
+   `ಗಮನಿಸಿದ ವಿವರಗಳು ತಿದ್ದುಪಡಿ ಜ್ವರ ಇಲ್ಲ` / `ಶುಗರ್ ನೂರ ಹದಿನೈದು ಮಾಡು`.
+   Use `change bp to skip` to remove an optional value. Any edit or unclear
+   correction invalidates confirmation. Reported prose is kept as reported;
+   numerical validity checks do not imply a diagnosis.
+8. Say **Confirm details** / **ವಿವರಗಳನ್ನು ದೃಢಪಡಿಸಿ** into the microphone.
+   Then give a **separate** **Submit visit** / **ಭೇಟಿ ಸಲ್ಲಿಸಿ** command, or press
+   the now-enabled save button. A single “confirm and save” does not bypass this.
 
-These are verified transcript/parser examples, not a claim of tested audio accuracy.
-Notes are limited to 10,000 characters per visit. An over-limit addition is explicitly
-rejected, preserves earlier notes, and requires a shorter retry before confirmation.
+Typed fallback supports identity, capture, corrections and the separate submit
+command. **Final confirmation must come through the speech adapter**; typing “yes”
+or clicking a button cannot supply it. A browser without working recognition can
+prepare a draft but cannot complete this required voice-confirmation step.
 
-For English, select **English** before beginning:
+The three flows ask about household concerns; mother/newborn observations and
+feeding; or immunisation records, doses and concerns respectively. Services are
+worker reports, not recommendations. Each prose field is limited to 10,000 characters.
+Unstructured notes remain available via `change notes to …` / `ಟಿಪ್ಪಣಿ …`
+and are read back and stored.
 
-Click **Begin visit**, then use one microphone tap for each spoken response. The
-manual response box sends the same commands through the same voice state machine.
+## Supabase setup and worker approval
 
-1. Say `P102` and confirm the displayed Lakshmi / P102 / Byrasandra identity with `Yes`.
-2. Say `BP 120/80, glucose 110, fasting, follow-up Friday`.
-3. Check the exact resolved follow-up date and say `Yes` to confirm it. You can also
-   specify an unambiguous future `YYYY-MM-DD` date.
-4. In review, use **Speak correction or confirmation** and say `Change sugar to 115`.
-   Glucose changes to 115 mg/dL; BP stays 120/80. Corrections invalidate the summary
-   confirmation. A changed follow-up also requires its date confirmation again.
-5. Say `Yes` to confirm the complete summary, then `Save visit` to save it.
+1. Keep email sign-in enabled, **disable public sign-ups and anonymous sign-ins**
+   in the hosted Auth settings, and provision worker accounts through an
+   administrator/invitation process. [Local Auth config](supabase/config.toml)
+   disables both, but it does not change an existing hosted project's settings.
+2. Apply every file in [migrations](supabase/migrations) in timestamp order.
+   Keep the existing schema, worker-account and notes migrations, the team's
+   [demo-patient migration](supabase/migrations/20261129100000_ensure_demo_patients.sql),
+   then apply [verified ASHA workflow](supabase/migrations/20261130000000_verified_asha_workflow.sql).
+   Hosted migrations do not automatically run [seed.sql](supabase/seed.sql);
+   the demo-patient migration provisions P101–P103 without overwriting existing rows.
+3. As a database administrator, approve an existing Auth user:
 
-Success appears only after the selected repository returns the saved record. If
-saving fails, the app keeps the confirmed visit for retry with the same submission
-ID. You can also correct it and confirm again. A connected failure never silently
-saves a local copy. Open **Recent visits** after refreshing to retrieve the full
-saved record, including glucose context and follow-up. Unsaved drafts remain in
-memory and are not restored after closing or refreshing the page.
+   ```sql
+   insert into public.asha_workers(user_id, active)
+   values ('<existing-auth-user-uuid>', true)
+   on conflict (user_id) do update set active = true, approved_at = now();
+   -- Revoke access without erasing historical records:
+   update public.asha_workers set active = false where user_id = '<auth-user-uuid>';
+   ```
 
-## Supabase setup
+   An authenticated account alone grants no access. Workers cannot approve themselves.
+   Use deactivation for offboarding: foreign keys restrict auth-user deletion so
+   it cannot cascade into historical visits.
+4. Configure only these browser-safe build variables:
 
-1. In Supabase **Authentication → Sign In / Providers**, enable **Email** and
-   **Google**. Set the minimum password length to 8 or greater. For email confirmation,
-   configure the project email provider and templates.
-2. Configure Google OAuth credentials in Supabase. Set the Google Cloud OAuth callback
-   to `https://<project-ref>.supabase.co/auth/v1/callback`.
-3. In **Authentication → URL Configuration**, add your app URLs (for example
-   `http://localhost:5173` and the deployed origin) to the allowed redirect URLs.
-4. In the SQL Editor, apply all migrations in timestamp order:
-   [`20261128000000_voxseva_visits.sql`](supabase/migrations/20261128000000_voxseva_visits.sql),
-   then [`20261128142000_require_worker_accounts.sql`](supabase/migrations/20261128142000_require_worker_accounts.sql),
-   then [`20261129000000_preserve_visit_notes.sql`](supabase/migrations/20261129000000_preserve_visit_notes.sql).
-   The last migration adds nullable `visit_notes` without rewriting or deleting visits.
-5. Run [`supabase/seed.sql`](supabase/seed.sql) to load the three fictional patients,
-   including Lakshmi (`P102`).
-6. Copy the project URL and the browser-safe **publishable** key from the Supabase
-   project settings. Never use a secret or `service_role` key in the frontend.
-7. Add these values to `.env` for Vite, then restart the dev server:
+   ```dotenv
+   VITE_SUPABASE_URL=https://your-project.supabase.co
+   VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
+   ```
 
-```dotenv
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
-```
+Never put a service-role key, secret key or speech-provider credential in Vite
+variables. The build rejects Supabase secret keys. Values are embedded at build
+time; changing a running container's environment does not reconfigure its bundle.
+Use `docker compose up --build` with configured public settings for connected mode.
+`PORT` changes the host port (default 3000).
 
-### Building a Supabase-connected image
+The connected app calls `is_active_asha`, `resolve_registry_patient` and
+`verify_registry_patient`; it never loads or searches the roster. The ID lookup
+returns only a boolean. A matched name yields one patient and an eight-hour
+verification bound to the authenticated worker, patient and submission UUID.
+Direct table access to registry rows and verification records is revoked.
 
-Vite writes both values **into the built files at build time**. Setting them on a running
-container does nothing; rebuild after any change. Anyone using the app can read them, so
-use only the project URL and the publishable key. The build stops if it finds a secret
-or `service_role` key.
+`submit_verified_visit` validates the payload and proof again, derives the worker
+and save time on the server, and appends a record. RLS permits active workers to
+read only their own visits. Direct inserts, updates and deletes are revoked.
+Voice provenance is enforced by the UI and sent as an attestation; PostgreSQL
+cannot independently prove that a browser microphone produced a transcript.
 
-With Compose, put the values in `.env` (copy `.env.example`), then run
-`docker compose up --build`. Without Compose, pass them as build arguments:
+### Connected failures and missing fictional patients
 
-```sh
-docker build \
-  --build-arg VITE_SUPABASE_URL=https://your-project.supabase.co \
-  --build-arg VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key \
-  -t voxseva-health .
-docker run --rm -p 3000:8080 voxseva-health
-```
+Retry access/history after a connection or approval repair, or explicitly choose
+Local Demo Mode. The app never substitutes local data after a connected error.
+The explicit demo preference persists across refresh; local visits are never
+automatically uploaded.
 
-The app supports email/password registration and sign-in (passwords must be at least
-8 characters), plus Google sign-in/account creation. New email accounts may need to
-confirm their address before signing in. The OAuth return URL is the app origin.
+For an unknown seeded ID, an administrator should inspect the registry and apply
+the preserved demo-patient migration if needed. **Do not restore bulk patient
+SELECT grants or disable RLS**. If the scoped RPC is missing, apply the new
+workflow migration. Fixing database data does not require rebuilding the frontend;
+changing the project URL/public key does.
 
-The migrations enable RLS and allow authenticated workers to read the fictional
-patient profiles. Visit reads/inserts are limited to the authenticated user's own
-`auth.uid()`, and visit policies reject Supabase anonymous sessions. Supabase persists
-the authenticated session in the browser; signing out returns to the sign-in page.
+## Save, retry, correction and recovery
 
-When either Supabase setting is supplied, the app selects **Supabase Connected Mode**.
-If configuration, sign-in, or a database request fails, the error is shown; the app
-does not silently move records to IndexedDB. The worker may explicitly choose Local
-Demo Mode from the error notice. Leaving both variables empty selects local mode
-automatically.
+Success appears only after the database returns the saved record. The same worker
+and submission UUID with the identical JSON payload returns the same record;
+a different payload is rejected. Concurrent submissions are serialized and the
+unique constraint remains. Connected writes have a 20-second client timeout; after
+a timeout, retry the **same confirmed submission**.
+Edits and navigation are blocked while that outcome is uncertain, preventing
+silent reuse of an ID with different values. A definitive expired-proof rejection
+retains the draft and requests the same ID/name and a new voice confirmation.
 
-An explicit Local Demo Mode choice is remembered in this browser, including after
-refresh. Use **Use Supabase Connected Mode** to return to the configured service.
-Local visits remain in IndexedDB and are not uploaded when you switch modes.
+Open Recent visits after refresh to retrieve saved records. **Add linked correction**
+starts a newly verified visit for the corrected report; enter the complete corrected
+details. It creates a new row linked to an existing visit for the same worker and
+patient. The original stays unchanged.
 
-## Storage and privacy
+Unsaved drafts and the pending retry payload exist **only in page memory**.
+Refresh, tab close, a crash, sign-out, or an account change loses that draft.
+If a timeout occurred before refresh, inspect saved history before starting again:
+the old submission may already have committed. There is no offline upload queue,
+cross-device draft recovery or guarantee of retrying the same UUID after refresh.
+Saved demo records survive refresh until browser site data is cleared.
 
-| Mode | Visit storage | Identity |
-|---|---|---|
-| Local Demo Mode | Browser IndexedDB | No account |
-| Supabase Connected Mode | Supabase PostgreSQL | Worker email/password or Google account |
+Historical rows are preserved. The repaired BP-pair and glucose-pair constraints
+use NOT VALID to retain old inconsistent rows while enforcing all new writes.
+Administrators can audit old rows separately; this migration does not rewrite them.
 
-Structured measurements and reviewed, confirmed unstructured visit notes are saved.
-The app does not store raw audio.
-Use fictional data only. This hackathon prototype has not been assessed for clinical,
-regulatory, or production use.
+## Speech and verification
 
-## Validation and tests
+The existing recognition, synthesis and audio-coordination adapters are reused.
+Kannada recognition requests `kn-IN`; Kannada replies use an installed matching
+voice. If unavailable, the app explicitly shows Kannada text-only status and does
+not read Kannada with an English voice. Raw audio is not stored by the app;
+browser recognition may depend on an online service.
+
+**Physical Android testing is still required**: Kannada and English recognition,
+spoken digits and names, audible Kannada replies, interruptions/feedback,
+permission denial, network loss and a complete save/retrieval. Desktop tests and
+Pixel 7 viewport emulation do not establish real audio support. No optional
+server-backed Kannada provider has been added before this device evaluation.
+If later justified, its secrets must stay on a server, and the no-key demo must remain.
 
 ```sh
 npm run typecheck
-npm test                          # unit, integration, voice and database tests
-npm run test:coverage
+npm test
+npx playwright install chromium
+npm run test:e2e
 npm run build
-npx playwright install chromium   # once
-npm run test:e2e                  # browser tests
 ```
 
-The browser microphone needs HTTPS or localhost in a supported browser. Chrome speech
-recognition needs an internet connection, and availability depends on the device.
-See [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) for the automated and manual checks.
-The default test command includes the voice engine, React workflow, authentication,
-and both repositories. Supabase HTTP and speech recognition are simulated in the
-automated workflow tests; they do not establish live microphone or deployed RLS behavior.
-
-## Testing on Android
-
-The live app is served over HTTPS, so you can open it directly in Chrome on the phone.
-To test your local copy instead:
-
-1. Turn on USB debugging on the phone and connect it by cable.
-2. Start the app on the computer.
-3. Run `adb reverse tcp:3000 tcp:3000` (use `tcp:5173 tcp:5173` for `npm run dev`).
-4. Open `http://localhost:3000` in Chrome on the phone.
-
-Over a network address without HTTPS, the microphone and saving do not work.
-
-## Environment variables
-
-| Variable | Required | Notes |
-|---|---|---|
-| `VITE_SUPABASE_URL` | No | Project URL; public |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | No | Browser-safe publishable key only |
-| `PORT` | No | Docker Compose host port, defaults to `3000` |
+See [validation evidence and device checklist](docs/TEST_PLAN.md),
+[demo video script](docs/submission/video-script.md), and
+[submission checklist](docs/submission/COMPLIANCE.md). The organizer's
+anonymous-auth requirement needs explicit clarification: connected mode now
+requires approved worker accounts; the no-account judge experience is Local Demo.

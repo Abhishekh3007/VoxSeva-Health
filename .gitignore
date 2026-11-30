@@ -2,6 +2,7 @@ node_modules/
 /dist/
 /coverage/
 /dist-e2e/
+/dist-e2e-connected/
 /test-results/
 /playwright-report/
 .env

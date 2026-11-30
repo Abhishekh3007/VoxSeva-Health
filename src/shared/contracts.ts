@@ -6,7 +6,10 @@ export interface Patient {
   nameEn: string;
   age?: number;
   village: string;
+  nameVariants?: string[];
 }
+
+export type VisitCategory = "household" | "maternal-newborn" | "immunisation";
 
 export type GlucoseContext = "fasting" | "random" | "after-food";
 
@@ -32,6 +35,14 @@ export interface VisitDraft {
   followUpDate?: string;
   /** Confirmed unstructured observations; never raw audio. */
   visitNotes?: string;
+  category?: VisitCategory;
+  observations?: string;
+  counselling?: string;
+  services?: string;
+  referral?: string;
+  accompaniment?: string;
+  correctionOf?: string;
+  verificationId?: string;
 }
 
 /** A draft the health worker reviewed and confirmed. Only this can be saved. */
@@ -39,6 +50,7 @@ export interface ConfirmedVisit extends VisitDraft {
   patientId: string;
   visitDate: string;
   confirmedAt: string; // ISO 8601
+  confirmationSource?: "voice";
 }
 
 export interface Visit extends ConfirmedVisit {
@@ -84,13 +96,16 @@ export type StorageMode = "demo" | "supabase";
 
 export interface VisitRepository {
   readonly mode: StorageMode;
+  checkAccess(): Promise<void>;
+  resolvePatientId(id: string): Promise<boolean>;
+  verifyPatient(id: string, name: string, submissionId: string): Promise<{ patient: Patient; verificationId: string } | null>;
   listPatients(): Promise<Patient[]>;
   /** Case-insensitive partial match on name or nameEn. An empty query returns everyone. */
   searchPatients(query: string): Promise<Patient[]>;
   getPatient(id: string): Promise<Patient | null>;
   /**
    * Rejects an unconfirmed or invalid visit and an unknown patient.
-   * Saving the same submissionId again returns the visit already stored.
+   * An identical submitted payload returns the stored visit; changed reuse is rejected.
    */
   saveVisit(visit: ConfirmedVisit): Promise<Visit>;
   /** Newest visitDate first, then newest savedAt. */

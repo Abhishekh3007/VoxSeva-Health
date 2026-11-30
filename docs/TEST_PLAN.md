@@ -1,5 +1,88 @@
 # Integration validation
 
+## Current workflow audit — 30 November 2026
+
+This section supersedes historical results and workflows below. This was an
+existing dirty working tree: the team's changes were retained/adapted, including
+the untracked demo-patient migration. The pre-existing project-structure document
+was not edited by this implementation.
+
+### Local evidence
+
+| Check | Current result |
+|---|---|
+| TypeScript | PASS: `npm run typecheck` |
+| Vitest | PASS: 174 tests across 12 files; no skipped tests |
+| SQL engine | PASS: 50 tests execute all real migrations in PGlite, with simulated Supabase Auth roles/JWT |
+| Playwright | PASS: 16 cases across desktop Chrome and Pixel 7 viewport emulation; recognition/synthesis and connected HTTP are simulated |
+| Production build | PASS; connected bundle emits a nonblocking >500 kB chunk warning |
+| Clean no-key Docker build | PASS before the final timeout/language-selector refinements: `--no-cache` and explicitly empty public build arguments |
+| Final Docker run | BLOCKED: Docker config/API permission denied after session policy stopped allowing escalation; runtime/health/browser smoke not completed |
+| Editor diagnostics | No errors found |
+| Diff whitespace | PASS with normal repository CRLF handling; Git emits line-ending normalization warnings |
+
+Coverage includes exact Kannada/English spoken ID parsing, wrong or partial names
+and “yes” after a valid ID, no name disclosure before verification, three
+categories without vitals, conditional glucose context, optional skips,
+correction invalidation, voice-only confirmation, separate submit, SDK transport
+abort/lost-response retry, no duplicate records, expiry re-verification, immutable
+linked corrections, and retrieval after remount/refresh. Existing parser, date,
+speech-adapter and audio-coordination regressions remain.
+
+SQL checks cover signed-out, anonymous, inactive/unapproved and two approved
+identities; no self-approval or direct writes; worker/patient/submission proof
+binding and expiry; same-ID payload conflicts; per-worker reads; corrected BP
+constraints; legacy-row retention; and restricted auth-user deletion.
+PGlite is a real local PostgreSQL engine but cannot establish hosted deployment.
+
+### Hosted evidence (read-only, public key, no patient data printed)
+
+`node scripts/probe-hosted.mjs` inspected the project configured locally:
+
+| Request | Observed result |
+|---|---|
+| Anonymous registry SELECT | HTTP 401, code 42501: denied |
+| Anonymous call to new scoped ID RPC | HTTP 404, code PGRST202: function not deployed; this is not a passed authorization test |
+| Public Auth settings | HTTP 200; disable_signup=false, anonymous_users=false |
+
+The hosted project still needs the workflow migration and public sign-ups
+disabled by its administrator. There are no approved/unapproved account
+credentials or privileged migration credentials available in this session.
+No hosted record was written and no two-worker hosted isolation claim is made.
+
+### Hosted acceptance checklist
+
+After deploying all migrations, provision two approved ASHA test accounts A/B
+and an unapproved non-anonymous account C. Use fictional patients only.
+
+- [ ] A and B enter the workspace; C cannot verify IDs/names, read records or save.
+- [ ] Signed-out and anonymous sessions cannot read registry rows or call protected RPCs.
+- [ ] A resolves P102; wrong name and “yes” fail; correct seeded alias yields a proof.
+- [ ] B cannot submit with A's proof; wrong patient/submission UUID also fails.
+- [ ] A saves each category, including one without vitals. Server supplies owner/time.
+- [ ] An identical retry returns the same record; altered same-ID payload is rejected.
+- [ ] B cannot read A's visit by ID or list query. Direct insert/update/delete is denied.
+- [ ] Refresh/relogin as A retrieves the saved record. A linked correction appends.
+- [ ] Deactivate A and confirm reading/verifying/saving is refused immediately.
+- [ ] Auth-user deletion cannot cascade away visits. Do not delete production accounts for a test.
+- [ ] Disable public signup; keep it disabled after any Auth configuration changes.
+
+### Physical Android checklist — still outstanding
+
+- [ ] Record Android version, Chrome version, installed Kannada voice and connection.
+- [ ] HTTPS/localhost and microphone permission; spoken Kannada/English digits and names.
+- [ ] Hear Kannada replies audibly, including the complete read-back, without English fallback.
+- [ ] Exercise mixed-language measurements, ambiguous values and wrong-name rejection.
+- [ ] Verify no self-transcription/feedback and safe interruption between replies and listening.
+- [ ] Denied permission, no speech, network loss, text-only TTS notice and typed fallback.
+- [ ] Complete voice confirmation + separate submit + saved-record retrieval on the device.
+- [ ] Evaluate an optional server-backed Kannada provider only if device results justify it.
+
+To repeat the container check outside the restricted sandbox, build the final
+no-key image using the README command, run it on localhost:3300, then execute
+`node scripts/smoke-container.mjs`. It checks Kannada default, labelled demo,
+ID/name gating and absence of Supabase requests; it does not test real audio.
+
 ## Current correction audit — 29 November 2026
 
 The results in this section supersede the older implementation results below.

@@ -6,4 +6,8 @@ export default function build(): void {
     stdio: "inherit",
     env: { ...process.env, VITE_SUPABASE_URL: "", VITE_SUPABASE_PUBLISHABLE_KEY: "" },
   });
+  execSync("npx vite build --outDir dist-e2e-connected", {
+    stdio: "inherit",
+    env: { ...process.env, VITE_SUPABASE_URL: "https://example.supabase.co", VITE_SUPABASE_PUBLISHABLE_KEY: "test-publishable-key" },
+  });
 }

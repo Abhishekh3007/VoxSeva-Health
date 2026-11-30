@@ -1,56 +1,56 @@
-# Submission compliance report
+# Submission checklist — 30 November 2026
 
-Status on 28 November 2026. **Not ready to submit yet:** see "Open items".
-Deadline: 30 November 2026, 11:59 PM IST.
+**Not ready to claim full hosted/device verification.** Deadline: 30 November
+2026, 11:59 PM IST. The workflow is implemented locally; release dependencies below
+remain. Prior deployed app/CI results do not validate this working-tree version.
 
-## Links
-
-| Item | Link | Checked |
-|---|---|---|
-| Public repository | <https://github.com/Abhishekh3007/VoxSeva-Health> | Yes, public |
-| Live app | <https://vox-seva-health.vercel.app> | Loads; demo mode opens without an account |
-| Pitch deck | [`pitch-deck.pdf`](pitch-deck.pdf) | 9 pages |
-| YouTube demo video | _not recorded yet_ | No |
-
-## Requirements
-
-| Requirement | Status | Evidence or gap |
-|---|---|---|
-| React, Vite, TypeScript foundation and shared types | Met | `src/shared/contracts.ts` |
-| No Express or other server | Met | Static app served by Nginx |
-| `docker compose up --build` serves the app on port 3000 | Met | CI `docker` job on a fresh checkout |
-| Builds and starts with no keys and no `.env` | Met | CI `docker` job |
-| No-key build uses a labelled IndexedDB demo | Met | "Local Demo Mode" |
-| Supabase settings through build arguments, documented | Met | README; secret keys stop the build |
-| No real credentials in the repository | Met | Search for key patterns found none |
-| 14 automated test areas | Met | `docs/TEST_PLAN.md` |
-| Browser integration test of the microphone path | Partly met | Real browser and app adapter; recognition engine is a stand-in. Real microphone is a manual check |
-| SQL migrations and seed execute | Partly met | Pass in a local Postgres; hosted project not confirmed |
-| Row Level Security and two-user isolation | Partly met | Pass locally; signed-out access refused on the hosted project; two real accounts not checked |
-| Anonymous authentication | **Not met** | The app uses email or Google accounts and rejects anonymous sessions. Team decision needed |
-| Unique submission handling | Partly met | Demo and local database pass; hosted not checked |
-| Pull requests used | Met | Pull requests #1 and #2 |
-| Builds and tests required before merging | **Not met** | `main` is not protected |
-| About 300 lines of original code | Met | About 2,500 non-blank lines in `src/` |
-| Fresh-clone Docker test without `.env` | Met for the current code | Repeat on the final commit |
-| PDF pitch deck with the 8 topics | Met | Team should review figures and wording |
-| YouTube video, 3 minutes or less | **Not met** | Script: [`video-script.md`](video-script.md) |
-
-## Open items
-
-| Item | Owner |
+| Item | Evidence/status |
 |---|---|
-| Decide between anonymous sign-in and accounts, then update the app or this report | Team |
-| Email sign-up fails with `email rate limit exceeded` | Developer 2 |
-| "Continue with Google" cannot work: the Google provider is not enabled | Developer 2 |
-| Database accepts half a blood pressure (fix in `docs/TEST_PLAN.md`) | Developer 2 |
-| A sentence containing "no", such as "no fever", rejects the readings | Developer 1 |
-| Protect `main`: pull request, one approval, `test` and `docker` checks | Repository owner |
-| Hosted Supabase checks and manual device checks | Developer 3 with Developer 2 |
-| Record, upload and check the video; add the link | Developer 3 |
-| Repeat the fresh-clone test on the final commit; recheck all links | Developer 3 |
+| Public repository | <https://github.com/Abhishekh3007/VoxSeva-Health> — existing submission link, not re-audited this run |
+| Live app | <https://vox-seva-health.vercel.app> — redeployment of this workflow still required |
+| Pitch deck | [pitch-deck.pdf](pitch-deck.pdf) — existing asset; review against the new workflow before submission |
+| Video | Not recorded/uploaded; follow [updated script](video-script.md) |
 
-## Not tested
+| Requirement | Result / remaining action |
+|---|---|
+| React, TypeScript, Supabase and Docker | Implemented in the existing application |
+| No Express backend | Static app; Supabase PostgreSQL validates writes through RPC |
+| Approved ASHA access | UI and new SQL enforce active membership; no public sign-up or patient accounts in app |
+| Mock read-only registry | Exact ID, then independently supplied name; connected roster browsing revoked |
+| First three visit categories | Household, maternal/newborn, immunisation; observations and work performed, optional vitals/follow-up |
+| Voice confirmation and separate submit | Enforced in UI; typed fallback cannot provide final confirmation |
+| No diagnoses or generated treatments | Records worker-reported text and measurements |
+| Retry without duplicate visits | Local, SDK, browser and real local SQL checks; exact-payload idempotency and immutable linked corrections |
+| Half-BP and deletion cascade fixes | Additive migration; local SQL checks pass; old rows preserved |
+| No-key Docker build | Clean build succeeded before the final timeout/language-selector refinements; repeat final image build/run |
+| Docker container runtime | **Pending:** final docker run was denied by the current sandbox; no runtime/health claim for this change |
+| No-key browser app | Built and exercised by Playwright; Local Demo explicitly labelled |
+| Local validation | See current [test evidence](../TEST_PLAN.md); no real audio claims |
+| Hosted anonymous registry read | PASS: HTTP 401, PostgreSQL 42501, using public key with no worker session |
+| Hosted new scoped RPC | **Not deployed:** HTTP 404 / PGRST202 |
+| Hosted public sign-up disabled | **Not met:** public Auth settings returned disable_signup=false |
+| Hosted anonymous sign-in disabled | Observed disabled in public Auth settings |
+| Two approved and one unapproved hosted test accounts | **Pending:** account credentials/admin access unavailable to this session |
+| Physical Android audio | **Pending:** recognition and audible Kannada replies, feedback/interruption, network/permission failures, full save/retrieval |
+| Organizer anonymous-auth requirement | **Organizer confirmation required.** Connected mode now intentionally requires approved worker accounts. Local Demo has no account. Do not silently enable anonymous connected access to satisfy the checklist. |
+| PR, branch protection and required CI | Existing project history/requirements; not rechecked or changed in this run |
 
-Real microphone and spoken replies, a physical Android phone, behaviour without internet
-on a device, Google sign-in, and saving to the hosted Supabase project.
+## Release actions
+
+- [ ] Administrator applies every migration in order, including the preserved
+  [demo-patient seed migration](../../supabase/migrations/20261129100000_ensure_demo_patients.sql)
+  and [verified workflow](../../supabase/migrations/20261130000000_verified_asha_workflow.sql).
+- [ ] Administrator disables public sign-ups in hosted Auth, keeps anonymous sign-in
+  disabled, provisions/approves worker accounts and runs the hosted checklist.
+- [ ] Deploy the matching frontend; never expose a service-role or provider secret.
+- [ ] Repeat the final clean no-key Docker build/run and browser smoke check
+  with Docker permissions available.
+- [ ] Verify physical Android Kannada audio before deciding whether a server-backed
+  speech provider is necessary; none was added in this change.
+- [ ] Obtain organizer confirmation about anonymous authentication.
+- [ ] Review the deck, record/upload a truthful under-three-minute demo and add its link.
+- [ ] Recheck public URLs and required CI on the final commit.
+
+Draft recovery is deliberately limited to page memory. An uncertain submission
+must be retried unchanged; after refresh inspect saved history before creating
+another visit. Saved records survive refresh. See [README](../../README.md).

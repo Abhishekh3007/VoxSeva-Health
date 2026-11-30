@@ -1,320 +1,195 @@
-import type { ConversationSession, ConfirmedVisit, Language, Patient, SpeechFailure } from "../shared/contracts";
-import type { Field, ParsedUtterance, VoiceSession, VoiceState, VoiceTurnResult } from "./types";
-import { parseUtterance, normalizeTranscript, parsePatientId } from "./parser";
+import type { ConfirmedVisit, Language, SpeechFailure, VisitRepository } from "../shared/contracts";
+import type { CaptureField, VoiceSession, VoiceTurnResult } from "./types";
+import { normalizeTranscript, parsePatientId, parseUtterance } from "./parser";
 import { kolkataDate, resolveFollowUp, validDate } from "./dates";
+import { validateVisit } from "../shared/validateVisit";
 
-const initialVoice = (): VoiceState => ({
-  stage: "IDLE", candidates: [], followUpConfirmed: false, reviewConfirmed: false,
-  issues: {}, failedAttempts: 0, observations: [],
-});
-
-/** Call outside processTurn, once per new visit. Pass a UUID in tests. */
-export function createSession(language: Language = "kn-IN", submissionId: string = globalThis.crypto.randomUUID()): VoiceSession {
-  return { language, status: "idle", draft: { submissionId }, patientConfirmed: false, voice: initialVoice() };
+const sequence: CaptureField[] = ["category", "observations", "counselling", "services", "referral", "accompaniment", "bp", "glucose", "followUpDate"];
+const say = (s: VoiceSession, en: string, kn: string) => s.language === "kn-IN" ? kn : en;
+export function createSession(language: Language = "kn-IN", submissionId: string = crypto.randomUUID()): VoiceSession {
+  return { language, status: "idle", draft: { submissionId }, patientConfirmed: false,
+    voice: { stage: "IDLE", candidates: [], answered: [], followUpConfirmed: false, reviewConfirmed: false, issues: {}, failedAttempts: 0, observations: [] } };
+}
+const snapshot = (s: VoiceSession) => JSON.stringify(s.draft);
+function invalidate(s: VoiceSession) {
+  s.voice.reviewConfirmed = false;
+  delete s.voice.confirmedAt;
+  delete s.voice.confirmedSnapshot;
 }
 
-function copySession(input: ConversationSession): VoiceSession {
-  const existing = (input as Partial<VoiceSession>).voice;
-  return {
-    ...input,
-    draft: { ...input.draft, bp: input.draft.bp && { ...input.draft.bp }, glucose: input.draft.glucose && { ...input.draft.glucose } },
-    voice: existing ? { ...existing, candidates: [...existing.candidates], issues: { ...existing.issues }, observations: [...existing.observations] }
-      : { ...initialVoice(), stage: input.patientConfirmed ? "VISIT_CAPTURE" : input.draft.patientId ? "PATIENT_CONFIRMATION" : "IDLE" },
+export function reviewText(s: VoiceSession): string {
+  const d = s.draft, empty = say(s, "Not recorded", "ದಾಖಲಿಸಿಲ್ಲ");
+  const category = d.category === "household" ? say(s, "General household", "ಸಾಮಾನ್ಯ ಮನೆ ಭೇಟಿ")
+    : d.category === "maternal-newborn" ? say(s, "Maternal/newborn follow-up", "ತಾಯಿ ಮತ್ತು ನವಜಾತ ಶಿಶು ಭೇಟಿ") : say(s, "Immunisation", "ಲಸಿಕೆ");
+  const context = d.glucoseContext === "fasting" ? say(s, "fasting", "ಖಾಲಿ ಹೊಟ್ಟೆ")
+    : d.glucoseContext === "random" ? say(s, "random", "ರ್ಯಾಂಡಮ್") : say(s, "after food", "ಊಟದ ನಂತರ");
+  return [
+    `${s.voice.patient?.[s.language === "kn-IN" ? "name" : "nameEn"] ?? d.patientId}, ${d.patientId}.`,
+    `${say(s, "Category", "ಭೇಟಿಯ ವಿಧ")}: ${category}.`,
+    `${say(s, "Visit date", "ಭೇಟಿಯ ದಿನಾಂಕ")}: ${d.visitDate}.`,
+    ...(["observations", "counselling", "services", "referral", "accompaniment", "visitNotes"] as const).map((key, i) =>
+      `${say(s, ["Observations", "Counselling", "Services or supplies", "Referral", "Accompaniment", "Notes"][i], ["ಗಮನಿಸಿದ ವಿವರಗಳು", "ನೀಡಿದ ಸಲಹೆ", "ಸೇವೆಗಳು ಅಥವಾ ಸಾಮಗ್ರಿಗಳು", "ರೆಫರಲ್", "ಜೊತೆಯಲ್ಲಿ ಹೋದ ವಿವರ", "ಟಿಪ್ಪಣಿ"][i])}: ${d[key] ?? empty}.`),
+    `${say(s, "Blood pressure", "ರಕ್ತದೊತ್ತಡ")}: ${d.bp ? `${d.bp.systolic} / ${d.bp.diastolic} mmHg` : empty}.`,
+    `${say(s, "Blood glucose", "ರಕ್ತದ ಸಕ್ಕರೆ")}: ${d.glucose ? `${d.glucose.value} mg/dL, ${context}` : empty}.`,
+    `${say(s, "Follow-up", "ಮುಂದಿನ ಭೇಟಿ")}: ${d.followUpDate ?? empty}.`,
+    ...(d.correctionOf ? [`${say(s, "Correction of record", "ಹಿಂದಿನ ದಾಖಲೆಯ ತಿದ್ದುಪಡಿ")}: ${d.correctionOf}.`] : []),
+    say(s, 'Say "Confirm details" aloud, or correct a field. Then give a separate "Submit visit" command.',
+      'ತಿದ್ದುಪಡಿ ಇದ್ದರೆ ಹೇಳಿ. ಸರಿಯಾಗಿದ್ದರೆ "ವಿವರಗಳನ್ನು ದೃಢಪಡಿಸಿ" ಎಂದು ಧ್ವನಿಯಲ್ಲಿ ಹೇಳಿ. ನಂತರ ಪ್ರತ್ಯೇಕವಾಗಿ "ಭೇಟಿ ಸಲ್ಲಿಸಿ" ಎಂದು ಹೇಳಿ.'),
+  ].join(" ");
+}
+function question(s: VoiceSession, field: CaptureField): string {
+  const optional = say(s, " Say skip if not recorded.", " ದಾಖಲಿಸದಿದ್ದರೆ ಬಿಡಿ ಎಂದು ಹೇಳಿ.");
+  const prompts: Record<CaptureField, [string, string]> = {
+    category: ["What is the visit category: general household, maternal/newborn follow-up, or immunisation?", "ಭೇಟಿಯ ವಿಧ ಯಾವುದು: ಸಾಮಾನ್ಯ ಮನೆ ಭೇಟಿ, ತಾಯಿ ಮತ್ತು ನವಜಾತ ಶಿಶು ಭೇಟಿ, ಅಥವಾ ಲಸಿಕೆ?"],
+    observations: s.draft.category === "maternal-newborn"
+      ? ["Report the mother or newborn observations, feeding and concerns. Say none if none reported.", "ತಾಯಿ ಅಥವಾ ನವಜಾತ ಶಿಶುವಿನ ಬಗ್ಗೆ ಗಮನಿಸಿದ ವಿವರಗಳು, ಹಾಲುಣಿಸುವಿಕೆ ಮತ್ತು ತಿಳಿಸಿದ ತೊಂದರೆಗಳನ್ನು ಹೇಳಿ. ಇಲ್ಲದಿದ್ದರೆ ಇಲ್ಲ ಎಂದು ಹೇಳಿ."]
+      : s.draft.category === "immunisation"
+      ? ["Report the immunisation record checked, doses due or received, and any reported concerns. Say none if none reported.", "ಪರಿಶೀಲಿಸಿದ ಲಸಿಕೆ ದಾಖಲೆ, ಬಾಕಿ ಅಥವಾ ಪಡೆದ ಡೋಸ್ ಮತ್ತು ತಿಳಿಸಿದ ತೊಂದರೆಗಳನ್ನು ಹೇಳಿ. ಇಲ್ಲದಿದ್ದರೆ ಇಲ್ಲ ಎಂದು ಹೇಳಿ."]
+      : ["Report household observations and concerns, including any reported symptoms. Say none if none reported.", "ಮನೆಯ ಭೇಟಿಯಲ್ಲಿ ಗಮನಿಸಿದ ವಿವರಗಳು ಮತ್ತು ತಿಳಿಸಿದ ತೊಂದರೆ ಅಥವಾ ಲಕ್ಷಣಗಳನ್ನು ಹೇಳಿ. ಇಲ್ಲದಿದ್ದರೆ ಇಲ್ಲ ಎಂದು ಹೇಳಿ."],
+    counselling: ["What counselling did you provide?", "ನೀವು ನೀಡಿದ ಸಲಹೆ ಏನು?"],
+    services: s.draft.category === "immunisation"
+      ? ["What vaccination service or supplies were actually provided? Include vaccine, dose and date if known.", "ವಾಸ್ತವವಾಗಿ ನೀಡಿದ ಲಸಿಕೆ ಸೇವೆ ಅಥವಾ ಸಾಮಗ್ರಿಗಳನ್ನು ಹೇಳಿ. ತಿಳಿದಿದ್ದರೆ ಲಸಿಕೆ, ಡೋಸ್ ಮತ್ತು ದಿನಾಂಕ ಹೇಳಿ."]
+      : ["What services or supplies did you actually provide?", "ನೀವು ವಾಸ್ತವವಾಗಿ ನೀಡಿದ ಸೇವೆಗಳು ಅಥವಾ ಸಾಮಗ್ರಿಗಳು ಯಾವುವು?"],
+    referral: ["Was a referral made? Report the destination and reason given.", "ರೆಫರಲ್ ಮಾಡಿದ್ದೀರಾ? ಕಳುಹಿಸಿದ ಸ್ಥಳ ಮತ್ತು ನೀಡಿದ ಕಾರಣ ಹೇಳಿ."],
+    accompaniment: ["Did you accompany the patient? Report where and what assistance you provided.", "ರೋಗಿಯ ಜೊತೆಯಲ್ಲಿ ಹೋಗಿದ್ದೀರಾ? ಎಲ್ಲಿಗೆ ಮತ್ತು ನೀಡಿದ ಸಹಾಯ ಹೇಳಿ."],
+    bp: ["What blood pressure was measured? Say both numbers, for example BP 120 by 80.", "ಅಳೆಯಲಾದ ರಕ್ತದೊತ್ತಡ ಎಷ್ಟು? ಎರಡೂ ಸಂಖ್ಯೆಗಳು ಹೇಳಿ, ಉದಾಹರಣೆಗೆ ಬಿಪಿ ನೂರ ಇಪ್ಪತ್ತು ಬೈ ಎಂಬತ್ತು."],
+    glucose: ["What blood glucose was measured in mg/dL?", "ಅಳೆಯಲಾದ ರಕ್ತದ ಸಕ್ಕರೆ ಎಷ್ಟು ಮಿಲಿಗ್ರಾಂ ಪ್ರತಿ ಡೆಸಿಲೀಟರ್?"],
+    glucoseContext: ["Was that glucose fasting, random, or after food?", "ಆ ಸಕ್ಕರೆ ಪರೀಕ್ಷೆ ಖಾಲಿ ಹೊಟ್ಟೆ, ರ್ಯಾಂಡಮ್ ಅಥವಾ ಊಟದ ನಂತರವೇ?"],
+    followUpDate: ["What follow-up date was agreed? Say YYYY-MM-DD or a weekday.", "ಒಪ್ಪಿದ ಮುಂದಿನ ಭೇಟಿಯ ದಿನಾಂಕ ಯಾವುದು? ವರ್ಷ-ತಿಂಗಳು-ದಿನ ಅಥವಾ ವಾರದ ದಿನ ಹೇಳಿ."],
+    visitDate: ["Say the visit date as YYYY-MM-DD.", "ಭೇಟಿಯ ದಿನಾಂಕವನ್ನು ವರ್ಷ-ತಿಂಗಳು-ದಿನ ರೂಪದಲ್ಲಿ ಹೇಳಿ."],
+    visitNotes: ["Say the replacement note.", "ಬದಲಿಸಬೇಕಾದ ಟಿಪ್ಪಣಿ ಹೇಳಿ."],
   };
+  return say(s, ...prompts[field]) + (!["category", "observations", "glucoseContext", "visitDate"].includes(field) ? optional : "");
 }
-
-function say(session: VoiceSession, english: string, kannada: string): string {
-  return session.language === "kn-IN" ? kannada : english;
-}
-
-const fieldQuestions: Record<Field, string> = {
-  bp: "ರಕ್ತದೊತ್ತಡದ ಎರಡೂ ಪೂರ್ಣ ಸಂಖ್ಯೆಗಳು ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ. ಉದಾಹರಣೆಗೆ ಬಿಪಿ ನೂರ ಇಪ್ಪತ್ತು ಬೈ ಎಂಬತ್ತು ಎಂದು ಹೇಳಿ. ಮೊದಲ ಸಂಖ್ಯೆ 40 ರಿಂದ 300, ಎರಡನೆಯದು 20 ರಿಂದ 200 ಇರಬೇಕು; ಮೊದಲ ಸಂಖ್ಯೆ ಹೆಚ್ಚಿರಬೇಕು.",
-  glucose: "ಸಕ್ಕರೆ ಪ್ರಮಾಣ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ. 1 ರಿಂದ 2000 ರೊಳಗಿನ ಒಂದೇ ಪ್ರಮಾಣವನ್ನು ಮಿಲಿಗ್ರಾಂ ಪ್ರತಿ ಡೆಸಿಲೀಟರ್‌ನಲ್ಲಿ ಹೇಳಿ.",
-  glucoseContext: "ಶುಗರ್ ಪರೀಕ್ಷೆ ಖಾಲಿ ಹೊಟ್ಟೆಯಲ್ಲಾ, ಊಟದ ನಂತರವಾ ಅಥವಾ ರ್ಯಾಂಡಮ್ ಪರೀಕ್ಷೆಯಾ?",
-  visitDate: "ಭೇಟಿಯ ಸರಿಯಾದ ದಿನಾಂಕವನ್ನು ವರ್ಷ-ತಿಂಗಳು-ದಿನ ರೂಪದಲ್ಲಿ ಹೇಳಿ.",
-  followUpDate: "ಮುಂದಿನ ಭೇಟಿಯ ದಿನಾಂಕ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ ಅಥವಾ ಭೇಟಿಯ ದಿನಕ್ಕಿಂತ ಹಿಂದಿದೆ. ವರ್ಷ-ತಿಂಗಳು-ದಿನ ರೂಪದಲ್ಲಿ ಸರಿಯಾದ ಮುಂದಿನ ದಿನಾಂಕ ಹೇಳಿ.",
-};
-
-
-function invalidate(session: VoiceSession): void {
-  session.voice.reviewConfirmed = false;
-  delete session.voice.confirmedAt;
-  delete session.voice.confirmedSnapshot;
-}
-
-function snapshot(session: VoiceSession): string {
-  const { patientId, visitDate, bp, glucose, submissionId } = session.draft;
-  return JSON.stringify([submissionId, patientId, visitDate, bp?.systolic, bp?.diastolic,
-    glucose?.value, glucose?.unit, session.draft.visitNotes, session.voice.glucoseContext, session.voice.followUpDate, session.voice.observations]);
-}
-
-function summary(session: VoiceSession, patients: Patient[]): string {
-  const patient = patients.find(p => p.id === session.draft.patientId);
-  const { bp, glucose, visitDate } = session.draft;
-  const context = session.voice.glucoseContext;
-  const knContext = context === "fasting" ? "ಖಾಲಿ ಹೊಟ್ಟೆ" : context === "after-food" ? "ಊಟದ ನಂತರ" : "ರ್ಯಾಂಡಮ್";
-  return say(session,
-    `${patient?.nameEn ?? "Patient"}, ${session.draft.patientId}. Visit date ${visitDate}. Blood pressure ${bp?.systolic} by ${bp?.diastolic} mmHg. Blood glucose ${glucose?.value} mg/dL, ${context}. Follow-up ${session.voice.followUpDate}. Dictated notes: ${session.draft.visitNotes ?? "None"}. Are these details correct? Say "Yes" or a correction such as "Change sugar to 115".`,
-    `${patient?.name ?? "ರೋಗಿ"}, ${session.draft.patientId}. ಭೇಟಿಯ ದಿನಾಂಕ ${visitDate}. ರಕ್ತದೊತ್ತಡ ${bp?.systolic} ಬೈ ${bp?.diastolic} ಮಿಲಿಮೀಟರ್ ಪಾದರಸ. ಶುಗರ್ ${glucose?.value} ಮಿಲಿಗ್ರಾಂ ಪ್ರತಿ ಡೆಸಿಲೀಟರ್, ${knContext}. ಮುಂದಿನ ಭೇಟಿ ${session.voice.followUpDate}. ಹೇಳಿದ ಟಿಪ್ಪಣಿಗಳು: ${session.draft.visitNotes ?? "ಇಲ್ಲ"}. ಈ ಎಲ್ಲಾ ವಿವರಗಳು ಸರಿಯೇ? ಹೌದು ಎಂದು ಹೇಳಿ ಅಥವಾ ಶುಗರ್ ನೂರ ಹದಿನೈದು ಮಾಡು ಎಂದು ತಿದ್ದಿ.`);
-
-}
-
-/** Advances only when all required fields are known; ambiguity never erases a good value. */
-function nextPrompt(session: VoiceSession, patients: Patient[]): VoiceTurnResult {
-  const voice = session.voice;
-  const dateOrderIssue = "The follow-up must be on or after the visit date. Please repeat the follow-up as YYYY-MM-DD.";
-  if (session.draft.visitDate && voice.followUpDate && voice.followUpDate < session.draft.visitDate) {
-    voice.issues.followUpDate = dateOrderIssue;
-    voice.followUpConfirmed = false;
-  } else if (voice.issues.followUpDate === dateOrderIssue) {
-    delete voice.issues.followUpDate;
+function next(s: VoiceSession): VoiceTurnResult {
+  if (s.draft.glucose && !s.draft.glucoseContext) {
+    s.voice.awaiting = "glucoseContext"; s.voice.stage = "CLARIFICATION";
+    return { session: s, reply: question(s, "glucoseContext") };
   }
-  voice.stage = "CLARIFICATION";
-  session.status = "clarifying";
-  if (voice.notesIssue) return { session, reply: say(session,
-    "That note exceeded 10000 characters and was not recorded. Earlier notes are retained. Say a shorter note before confirming.",
-    "ಆ ಟಿಪ್ಪಣಿ 10000 ಅಕ್ಷರಗಳಿಗಿಂತ ಉದ್ದವಾಗಿದೆ; ಅದನ್ನು ದಾಖಲಿಸಿಲ್ಲ. ಹಿಂದಿನ ಟಿಪ್ಪಣಿಗಳು ಉಳಿದಿವೆ. ದೃಢಪಡಿಸುವ ಮೊದಲು ಚಿಕ್ಕ ಟಿಪ್ಪಣಿ ಹೇಳಿ.") };
-  const fields: Field[] = ["bp", "glucose", "glucoseContext", "visitDate", "followUpDate"];
-  for (const field of fields) {
-    if (voice.issues[field]) { voice.awaiting = field; return { session, reply: say(session, voice.issues[field]!, fieldQuestions[field]) }; }
+  const field = sequence.find(f => !s.voice.answered.includes(f));
+  if (field) {
+    s.voice.awaiting = field; s.voice.stage = "VISIT_CAPTURE"; s.status = "clarifying";
+    return { session: s, reply: question(s, field) };
   }
-  const missing: [Field, boolean, string][] = [
-    ["bp", !session.draft.bp, say(session, "What is the blood pressure? Say BP 120 by 80.", "ರಕ್ತದೊತ್ತಡ ಎಷ್ಟು? ಬಿಪಿ ನೂರ ಇಪ್ಪತ್ತು ಬೈ ಎಂಬತ್ತು ಎಂದು ಹೇಳಿ.")],
-    ["glucose", !session.draft.glucose, say(session, "What is the blood glucose in mg/dL? For example sugar 110.", "ಶುಗರ್ ಎಷ್ಟು? ಉದಾಹರಣೆಗೆ ಶುಗರ್ ನೂರ ಹತ್ತು ಎಂದು ಹೇಳಿ.")],
-    ["glucoseContext", !voice.glucoseContext, say(session, "Was the sugar reading fasting, random, or after food?", fieldQuestions.glucoseContext)],
-    ["visitDate", !session.draft.visitDate, say(session, "What is the visit date? Say YYYY-MM-DD.", fieldQuestions.visitDate)],
-    ["followUpDate", !voice.followUpDate, say(session, "What is the next follow-up date? Say YYYY-MM-DD or a weekday.", "ಮುಂದಿನ ಭೇಟಿಯ ದಿನಾಂಕ ಯಾವುದು? YYYY-MM-DD ಅಥವಾ ವಾರದ ದಿನ ಹೇಳಿ.")],
-  ];
-  for (const [field, absent, reply] of missing) {
-    if (absent) { voice.awaiting = field; return { session, reply }; }
-  }
-  if (!voice.followUpConfirmed) {
-    voice.awaiting = "followUpConfirmation";
-    session.status = "confirming";
-    return { session, reply: say(session,
-      `Please confirm the next follow-up${voice.followUpLabel ? ` (${voice.followUpLabel})` : ""} on ${voice.followUpDate}. Is that correct?`,
-      `ಮುಂದಿನ ಭೇಟಿ ${voice.followUpDate}. ಇದು ಸರಿಯೇ?`) };
-  }
-  delete voice.awaiting;
-  voice.stage = "REVIEW";
-  session.status = "confirming";
-  return { session, reply: summary(session, patients) };
+  s.voice.stage = "REVIEW"; s.status = "confirming"; delete s.voice.awaiting;
+  return { session: s, reply: reviewText(s) };
 }
-
-function applyObservation(session: VoiceSession, parsed: ParsedUtterance, nowISO: string): void {
-  const voice = session.voice;
-  invalidate(session);
-  for (const field of parsed.mentioned) {
-    if (parsed.issues[field]) voice.issues[field] = parsed.issues[field];
-    else delete voice.issues[field];
-  }
-  if (parsed.bp) session.draft.bp = { ...parsed.bp };
-  if (parsed.glucose) session.draft.glucose = { ...parsed.glucose };
-  if (parsed.glucoseContext) voice.glucoseContext = parsed.glucoseContext;
-  if (parsed.date) session.draft.visitDate = parsed.date;
-  if (parsed.mentioned.includes("followUpDate")) voice.followUpConfirmed = false;
-  if (parsed.followUp) {
-    const resolved = resolveFollowUp(parsed.followUp, nowISO);
-    if (resolved.date) { voice.followUpDate = resolved.date; voice.followUpLabel = parsed.followUp; }
-    else voice.issues.followUpDate = resolved.issue;
-  }
-  if (parsed.observations) {
-    // Notes retain only explicitly unstructured clauses, never superseded measurements.
-    const notes = parsed.observations.split(/[,;\n]/).filter(part =>
-      !parseUtterance(part).mentioned.length && part.trim());
-    if (notes.length) {
-      const addition = notes.join("; ").trim();
-      const combined = [session.draft.visitNotes, addition].filter(Boolean).join("\n");
-      if (combined.length <= 10000) {
-        voice.observations.push(addition);
-        session.draft.visitNotes = combined;
-        voice.notesIssue = false;
-      } else {
-        voice.notesIssue = true;
-      }
-    }
-  }
+function retry(s: VoiceSession, en: string, kn: string): VoiceTurnResult {
+  s.voice.failedAttempts++;
+  return { session: s, reply: say(s, en, kn) };
 }
-
-function normalizedName(value: string): string {
-  return normalizeTranscript(value).replace(/[\s.'-]/g, "");
-}
-
-function findPatients(query: string, patients: Patient[]): Patient[] {
-  const name = normalizedName(query);
-  if (!name) return [];
-  const exact = patients.filter(p => [p.id, p.name, p.nameEn].some(v => normalizedName(v) === name));
-  if (exact.length) return exact;
-  return patients.filter(p => [p.name, p.nameEn].some(v => normalizedName(v).includes(name)));
-}
-
-function fail(session: VoiceSession, reply: string): VoiceTurnResult {
-  session.voice.failedAttempts++;
-  return { session, reply: reply + (session.voice.failedAttempts >= 2 ? say(session,
-    " Two attempts were unclear. Please use typed input or manual correction; your previous data is retained.",
-    " ಎರಡು ಪ್ರಯತ್ನಗಳು ಸ್ಪಷ್ಟವಾಗಲಿಲ್ಲ. ಅಗತ್ಯವಿದ್ದರೆ ಕೆಳಗೆ ಟೈಪ್ ಮಾಡಿ. ಹಿಂದಿನ ವಿವರಗಳು ಉಳಿದಿವೆ.") : "") };
-}
-
-/** Surface adapter failures without feeding fabricated transcripts into processTurn. */
-export function processRecognitionFailure(input: ConversationSession, failure: SpeechFailure): VoiceTurnResult {
-  const session = copySession(input);
-  const messages: Record<SpeechFailure, string> = {
-    unsupported: "This browser does not support speech recognition. Use a supported browser or typed input.",
-    "permission-denied": "Microphone access was denied. Allow it in browser site settings, then press Listen again, or use typed input.",
-    "no-speech": "No speech was detected. Please repeat when the microphone is listening.",
-    network: "The selected browser recognition engine may need the internet and may not work offline. Check your connection or use typed input.",
-    unknown: "Speech recognition failed. Please retry or use typed input.",
+export function processRecognitionFailure(s: VoiceSession, failure: SpeechFailure): VoiceTurnResult {
+  const messages: Record<SpeechFailure, [string,string]> = {
+    unsupported: ["Speech recognition is unavailable. Use a supported browser; typing remains available.", "ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಲಭ್ಯವಿಲ್ಲ. ಬೆಂಬಲಿತ ಬ್ರೌಸರ್ ಬಳಸಿ; ಟೈಪ್ ಮಾಡುವ ಆಯ್ಕೆ ಲಭ್ಯವಿದೆ."],
+    "permission-denied": ["Microphone permission was denied. Allow it in site settings and retry.", "ಮೈಕ್ರೊಫೋನ್ ಅನುಮತಿ ಸಿಕ್ಕಿಲ್ಲ. ಬ್ರೌಸರ್ ಸೆಟ್ಟಿಂಗ್‌ನಲ್ಲಿ ಅನುಮತಿ ನೀಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."],
+    "no-speech": ["No speech was heard. Please repeat.", "ಮಾತು ಕೇಳಿಸಲಿಲ್ಲ. ಮತ್ತೆ ಹೇಳಿ."],
+    network: ["The recognition engine may need the internet. Check your connection or type.", "ಧ್ವನಿ ಗುರುತಿಸಲು ಇಂಟರ್ನೆಟ್ ಬೇಕಾಗಬಹುದು. ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ."],
+    unknown: ["Speech recognition failed. Retry or type your response.", "ಮಾತು ಗುರುತಿಸಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ."],
   };
-  const kannada: Record<SpeechFailure, string> = {
-    unsupported: "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಕನ್ನಡ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಲಭ್ಯವಿಲ್ಲ. ಬೆಂಬಲಿತ ಬ್ರೌಸರ್ ಬಳಸಿ ಅಥವಾ ಉತ್ತರವನ್ನು ಟೈಪ್ ಮಾಡಿ.",
-    "permission-denied": "ಮೈಕ್ರೊಫೋನ್ ಅನುಮತಿ ಸಿಕ್ಕಿಲ್ಲ. ಬ್ರೌಸರ್ ಸೆಟ್ಟಿಂಗ್‌ನಲ್ಲಿ ಅನುಮತಿ ನೀಡಿ ಮತ್ತೆ ಕೇಳಿಸಿಕೊಳ್ಳಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.",
-    "no-speech": "ಮಾತು ಕೇಳಿಸಲಿಲ್ಲ. ಮೈಕ್ರೊಫೋನ್ ಕೇಳುತ್ತಿರುವಾಗ ಮತ್ತೆ ಹೇಳಿ.",
-    network: "ಧ್ವನಿ ಗುರುತಿಸಲು ಇಂಟರ್ನೆಟ್ ಬೇಕಾಗಬಹುದು. ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.",
-    unknown: "ಮಾತು ಗುರುತಿಸಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.",
-  };
-  return { ...fail(session, say(session, messages[failure], kannada[failure])), failure };
+  return { session: s, failure, reply: say(s, ...messages[failure]) };
 }
 
-/**
- * Pure reducer. Retain the entire returned session (including voice) for the next
- * turn. It never uses wall time, random IDs, audio, a network, or persistence.
- */
-export function processTurn(input: ConversationSession, transcript: string, patients: Patient[], nowISO: string): VoiceTurnResult {
-  const session = copySession(input);
-  const voice = session.voice;
-  const today = kolkataDate(nowISO);
-  if (!today || !session.draft.submissionId.trim()) {
-    return { session, failure: "unknown", reply: say(session, "A submission ID and an ISO clock with timezone are required. Please initialize a new session.", "ಭೇಟಿಯ ಗುರುತು ಅಥವಾ ಸಮಯ ಸರಿಯಾಗಿಲ್ಲ. ಹೊಸ ಭೇಟಿಯನ್ನು ಪ್ರಾರಂಭಿಸಿ.") };
+/** Identity uses scoped repository verification. Audio and persistence stay in the app. */
+export async function processTurn(input: VoiceSession, raw: string, repository: VisitRepository, now: string, source: "voice" | "typed" = "typed"): Promise<VoiceTurnResult> {
+  const s: VoiceSession = structuredClone(input), v = s.voice, d = s.draft;
+  const text = normalizeTranscript(raw).replace(/[.!?,]+$/g, "").trim();
+  if (s.status === "saved" || v.stage === "SAVE_REQUESTED") return { session: s, reply: say(s, "This submission is already in progress or saved.", "ಈ ಸಲ್ಲಿಕೆ ನಡೆಯುತ್ತಿದೆ ಅಥವಾ ಉಳಿದಿದೆ.") };
+  if (/^(cancel|cancel visit|ರದ್ದು|ರದ್ದು ಮಾಡಿ)$/.test(text)) return { session: createSession(s.language), reply: say(s, "Visit cancelled.", "ಭೇಟಿ ರದ್ದಾಗಿದೆ.") };
+  if (v.stage === "IDLE") {
+    if (!/^(start patient visit|start visit|begin visit|ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ|ಹೊಸ ಭೇಟಿ)$/.test(text)) return retry(s, "Begin a visit first.", "ಮೊದಲು ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ.");
+    d.visitDate = kolkataDate(now); v.stage = "PATIENT_SELECTION";
+    return { session: s, reply: say(s, "Welcome. Say the existing patient ID, for example P one zero two.", "ನಮಸ್ಕಾರ. ಈಗಿರುವ ರೋಗಿಯ ಐಡಿ ಹೇಳಿ. ಉದಾಹರಣೆಗೆ ಪಿ ಒಂದು ಸೊನ್ನೆ ಎರಡು.") };
   }
-  if (session.status === "saved") return { session, reply: say(session, "The app reports this visit saved. Start a new session for another visit.", "ಈ ಭೇಟಿಯ ವಿವರಗಳು ಉಳಿದಿವೆ. ಇನ್ನೊಂದು ಭೇಟಿಯನ್ನು ಪ್ರಾರಂಭಿಸಿ.") };
-  if (voice.stage === "SAVE_REQUESTED") return { session, reply: say(session, "Save has already been requested. The app will report whether it succeeded; retry persistence with the same submission ID if needed.", "ಉಳಿಸುವ ಪ್ರಕ್ರಿಯೆ ನಡೆಯುತ್ತಿದೆ. ಫಲಿತಾಂಶ ಬರುವವರೆಗೆ ಕಾಯಿರಿ.") };
-  const parsed = parseUtterance(transcript);
-  if (!parsed.normalized) return fail(session, say(session, "I did not hear a clear command. Please repeat.", "ಮಾತು ಸ್ಪಷ್ಟವಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ."));
-  if (parsed.intent === "cancel") {
-    return { session: { ...session, status: "idle", draft: { submissionId: session.draft.submissionId }, patientConfirmed: false, voice: initialVoice() },
-      reply: say(session, "Visit cancelled. Say Start patient visit to begin again.", "ಭೇಟಿ ರದ್ದಾಗಿದೆ. ಹೊಸ ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ.") };
+  if (v.stage === "PATIENT_SELECTION") {
+    const id = parsePatientId(raw).id;
+    if (d.patientId && id !== d.patientId) return retry(s, "Repeat the same patient ID for this retained draft, or cancel to start another visit.", "ಈ ಉಳಿದ ಕರಡುಗಾಗಿ ಅದೇ ರೋಗಿಯ ಐಡಿ ಮತ್ತೆ ಹೇಳಿ. ಬೇರೆ ಭೇಟಿಗೆ ರದ್ದು ಮಾಡಿ.");
+    if (!id || !await repository.resolvePatientId(id)) return retry(s, "Unknown or unclear ID. Say one complete existing patient ID.", "ಐಡಿ ಸಿಕ್ಕಿಲ್ಲ ಅಥವಾ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ. ಈಗಿರುವ ಒಂದೇ ಸಂಪೂರ್ಣ ರೋಗಿಯ ಐಡಿ ಮತ್ತೆ ಹೇಳಿ.");
+    d.patientId = id; v.stage = "PATIENT_CONFIRMATION";
+    return { session: s, reply: say(s, "Now say the patient's name to verify this ID.", "ಈಗ ಈ ಐಡಿಯನ್ನು ಪರಿಶೀಲಿಸಲು ರೋಗಿಯ ಹೆಸರು ಹೇಳಿ.") };
   }
-  if (parsed.intent === "start_visit") {
-    if (voice.stage !== "IDLE") return { session, reply: say(session, "A visit is already in progress. Say Cancel before starting again.", "ಭೇಟಿ ಈಗಾಗಲೇ ನಡೆಯುತ್ತಿದೆ. ಹೊಸ ಭೇಟಿ ಪ್ರಾರಂಭಿಸುವ ಮೊದಲು ರದ್ದು ಮಾಡಿ ಎಂದು ಹೇಳಿ.") };
-    voice.failedAttempts = 0;
-    voice.stage = "PATIENT_SELECTION";
-    session.status = "listening";
-    session.draft.visitDate = today;
-    return { session, reply: say(session, "Welcome! Say the registered patient's ID, for example P102.", "ನಮಸ್ಕಾರ! ವಾಕ್ಸ್‌ಸೇವಾ ಹೆಲ್ತ್‌ಗೆ ಸ್ವಾಗತ. ರೋಗಿಯ ಐಡಿ ಹೇಳಿ. ಉದಾಹರಣೆಗೆ ಪಿ ಒಂದು ಸೊನ್ನೆ ಎರಡು.") };
+  if (v.stage === "PATIENT_CONFIRMATION") {
+    const proof = await repository.verifyPatient(d.patientId!, raw, d.submissionId);
+    if (!proof) return retry(s, "The name did not match. Say the patient's full registered name, or cancel to try another ID. Yes alone cannot verify identity.", "ಹೆಸರು ಹೊಂದಲಿಲ್ಲ. ನೋಂದಾಯಿತ ರೋಗಿಯ ಹೆಸರು ಮತ್ತೆ ಹೇಳಿ. ಬೇರೆ ಐಡಿಗೆ ರದ್ದು ಮಾಡಿ. ಹೌದು ಎಂಬ ಉತ್ತರ ಸಾಕಾಗುವುದಿಲ್ಲ.");
+    s.patientConfirmed = true; d.verificationId = proof.verificationId; v.patient = proof.patient;
+    return next(s);
   }
-  if (voice.stage === "IDLE") return fail(session, say(session, 'Say "Start patient visit" to begin.', "ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ ಎಂದು ಹೇಳಿ ಅಥವಾ ಪ್ರಾರಂಭಿಸುವ ಗುಂಡಿ ಒತ್ತಿ."));
-  if (parsed.intent === "retry") {
-    if (voice.stage === "PATIENT_SELECTION") return { session, reply: say(session, "Please repeat the patient's name or patient ID.", "ರೋಗಿಯ ಐಡಿಯನ್ನು ಮತ್ತೆ ಹೇಳಿ. ಉದಾಹರಣೆಗೆ ಪಿ ಒಂದು ಸೊನ್ನೆ ಎರಡು.") };
-    if (voice.stage === "PATIENT_CONFIRMATION") return { session, reply: say(session, `Is patient ${session.draft.patientId} correct? Say Yes or No.`, `ರೋಗಿಯ ಐಡಿ ${session.draft.patientId}. ಇವರೇ ಸರಿಯಾದ ರೋಗಿಯೇ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಹೇಳಿ.`) };
-    if (voice.reviewConfirmed) return { session, reply: say(session, 'The summary is confirmed. Say "Save visit" or a correction.', "ವಿವರಗಳು ದೃಢಪಟ್ಟಿವೆ. ಭೇಟಿಯ ವಿವರಗಳನ್ನು ಉಳಿಸಿ ಎಂದು ಹೇಳಿ ಅಥವಾ ತಿದ್ದುಪಡಿ ಹೇಳಿ.") };
-    return nextPrompt(session, patients);
+  if (!s.patientConfirmed || !d.verificationId) return retry(s, "Patient verification required.", "ರೋಗಿಯ ಪರಿಶೀಲನೆ ಅಗತ್ಯ.");
+  if (/^(retry|repeat|ಮತ್ತೆ|ಮತ್ತೆ ಹೇಳಿ)$/.test(text)) return v.awaiting ? { session: s, reply: question(s, v.awaiting as CaptureField) } : next(s);
+  const confirm = /^(confirm details|i confirm|yes|ಹೌದು|ವಿವರಗಳನ್ನು ದೃಢಪಡಿಸಿ)$/.test(text);
+  const submit = /^(submit visit|save visit|submit|ಭೇಟಿ ಸಲ್ಲಿಸಿ|ಉಳಿಸಿ|ಭೇಟಿಯ ವಿವರಗಳನ್ನು ಉಳಿಸಿ)$/.test(text);
+  if (confirm && v.stage === "REVIEW") {
+    if (source !== "voice") return retry(s, "Use the microphone to explicitly confirm the read-back. Typed confirmation cannot submit a visit.", "ಓದಿದ ವಿವರಗಳನ್ನು ಮೈಕ್ರೊಫೋನ್ ಮೂಲಕ ಧ್ವನಿಯಲ್ಲಿ ದೃಢಪಡಿಸಿ. ಟೈಪ್ ಮಾಡಿದ ದೃಢೀಕರಣ ಸಾಕಾಗುವುದಿಲ್ಲ.");
+    v.reviewConfirmed = true; v.confirmedAt = now; v.confirmedSnapshot = snapshot(s);
+    return { session: s, reply: say(s, 'Details confirmed. Now give the separate "Submit visit" command.', 'ವಿವರಗಳು ದೃಢಪಟ್ಟಿವೆ. ಈಗ ಪ್ರತ್ಯೇಕವಾಗಿ "ಭೇಟಿ ಸಲ್ಲಿಸಿ" ಎಂದು ಹೇಳಿ.') };
   }
-
-  if (voice.stage === "PATIENT_SELECTION") {
-    const identifier = parsePatientId(transcript);
-    if (identifier.ambiguous) return fail(session, say(session,
-      "That patient ID is unclear or ambiguous. Say one complete ID such as P102.",
-      "ರೋಗಿಯ ಐಡಿ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ ಅಥವಾ ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ಐಡಿಗಳಿವೆ. ಪಿ ಒಂದು ಸೊನ್ನೆ ಎರಡು ಎಂಬಂತೆ ಒಂದೇ ಸಂಪೂರ್ಣ ಐಡಿ ಹೇಳಿ."));
-    const matches = identifier.id ? patients.filter(p => p.id.toUpperCase() === identifier.id) :
-      findPatients(parsed.patientName ?? parsed.normalized, patients);
-    if (!matches.length) return fail(session, say(session, 'No matching patient found. Please say a known patient name or ID, for example "Lakshmi".', "ಈ ಐಡಿಯ ರೋಗಿ ಸಿಕ್ಕಿಲ್ಲ. ನೋಂದಾಯಿತ ರೋಗಿಯ ಸರಿಯಾದ ಐಡಿಯನ್ನು ಮತ್ತೆ ಹೇಳಿ."));
-    voice.failedAttempts = 0;
-    voice.candidates = matches.map(p => p.id);
-    if (matches.length > 1) {
-      return { session, candidates: matches, reply: say(session, `I found ${matches.map(p => `${p.nameEn}, ${p.id}, ${p.village}`).join("; ")}. Which patient ID do you mean?`, `ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ರೋಗಿಗಳು ಸಿಕ್ಕಿದ್ದಾರೆ: ${matches.map(p => `${p.name}, ${p.id}, ${p.village}`).join("; ")}. ಸರಿಯಾದ ರೋಗಿಯ ಐಡಿ ಹೇಳಿ.`) };
+  if (submit) {
+    if (!v.reviewConfirmed || v.confirmedSnapshot !== snapshot(s) || v.stage !== "REVIEW") {
+      invalidate(s); return retry(s, "Review all fields and confirm them aloud before a separate submit command.", "ಎಲ್ಲಾ ವಿವರ ಪರಿಶೀಲಿಸಿ ಧ್ವನಿಯಲ್ಲಿ ದೃಢಪಡಿಸಿ. ನಂತರ ಪ್ರತ್ಯೇಕವಾಗಿ ಸಲ್ಲಿಸಿ.");
     }
-    const patient = matches[0];
-    session.draft.patientId = patient.id;
-    session.patientConfirmed = false;
-    voice.stage = "PATIENT_CONFIRMATION";
-    session.status = "confirming";
-    return { session, candidates: matches, reply: say(session,
-      `I found ${patient.nameEn}, ${patient.id}, ${patient.village}. Is that correct?`,
-      `ರೋಗಿಯ ಐಡಿ ${patient.id}. ${patient.name}, ${patient.village}. ಇವರೇ ಸರಿಯಾದ ರೋಗಿಯೇ?`) };
+    const visit = validateVisit({ ...d, confirmedAt: v.confirmedAt, confirmationSource: "voice" }) as ConfirmedVisit;
+    v.stage = "SAVE_REQUESTED";
+    return { session: s, reply: say(s, "Submitting. Wait for the saved record.", "ಸಲ್ಲಿಸಲಾಗುತ್ತಿದೆ. ಉಳಿಸಿದ ದಾಖಲೆ ಬರುವವರೆಗೆ ಕಾಯಿರಿ."),
+      action: { type: "SAVE_VISIT", visit, metadata: { glucoseContext: d.glucoseContext, followUpDate: d.followUpDate, observations: [] } } };
   }
-  if (voice.stage === "PATIENT_CONFIRMATION") {
-    if (parsed.intent === "no") {
-      delete session.draft.patientId;
-      session.patientConfirmed = false;
-      voice.stage = "PATIENT_SELECTION";
-      voice.failedAttempts = 0;
-      return { session, reply: say(session, "Please say the correct patient name or patient ID.", "ಸರಿಯಾದ ರೋಗಿಯ ಐಡಿಯನ್ನು ಹೇಳಿ.") };
-    }
-    if (parsed.intent !== "yes") return fail(session, say(session, "Please confirm patient identity with Yes, or say No to choose another patient.", "ಇವರೇ ಸರಿಯಾದ ರೋಗಿಯೇ? ಹೌದು ಎಂದು ದೃಢಪಡಿಸಿ ಅಥವಾ ಬೇರೆ ರೋಗಿಗಾಗಿ ಇಲ್ಲ ಎಂದು ಹೇಳಿ."));
-    if (!patients.some(p => p.id === session.draft.patientId)) return { session, reply: say(session, "The selected patient is no longer available. Say No to select again.", "ಆಯ್ಕೆ ಮಾಡಿದ ರೋಗಿಯ ಮಾಹಿತಿ ಈಗ ಲಭ್ಯವಿಲ್ಲ. ಮತ್ತೆ ಆಯ್ಕೆ ಮಾಡಲು ಇಲ್ಲ ಎಂದು ಹೇಳಿ.") };
-    session.patientConfirmed = true;
-    voice.stage = "VISIT_CAPTURE";
-    voice.failedAttempts = 0;
-    session.status = "listening";
-    return { session, reply: say(session, "Tell me today's observations: blood pressure, sugar, and next follow-up date.", "ಇವತ್ತಿನ ರಕ್ತದೊತ್ತಡ, ಸಕ್ಕರೆ ಮತ್ತು ಮುಂದಿನ ಭೇಟಿಯ ದಿನಾಂಕ ಹೇಳಿ.") };
+  // Corrections select one field explicitly; failed corrections also invalidate confirmation.
+  const edit = /^(?:change|correct|replace)\s+(observations|counselling|services|referral|accompaniment|category|notes|bp|glucose|followup|visit date)(?:\s+to)?\s*:?\s*(.*)$/i.exec(text);
+  const knEdit = /^(ಗಮನಿಸಿದ ವಿವರಗಳು|ಸಲಹೆ|ಸೇವೆಗಳು|ರೆಫರಲ್|ಜೊತೆ|ಭೇಟಿಯ ವಿಧ|ಟಿಪ್ಪಣಿ)\s+ತಿದ್ದುಪಡಿ\s*:?\s*(.*)$/u.exec(raw.trim());
+  const knFields = ["observations","counselling","services","referral","accompaniment","category","visitNotes"] as const;
+  const knNames = ["ಗಮನಿಸಿದ ವಿವರಗಳು","ಸಲಹೆ","ಸೇವೆಗಳು","ರೆಫರಲ್","ಜೊತೆ","ಭೇಟಿಯ ವಿಧ","ಟಿಪ್ಪಣಿ"];
+  let field = v.awaiting as CaptureField | undefined;
+  let answer = raw.trim();
+  if (edit) {
+    field = ({ notes: "visitNotes", followup: "followUpDate", "visit date": "visitDate" } as Record<string,CaptureField>)[edit[1]] ?? edit[1] as CaptureField;
+    // Keep reported prose exactly as spoken/typed, including original digits and case.
+    answer = raw.replace(/^(?:change|correct|replace)\s+(?:observations|counselling|services|referral|accompaniment|category|notes|bp|sugar|glucose|follow[ -]?up|visit date)(?:\s+to)?\s*:?\s*/i, "").trim();
+  } else if (knEdit) { field = knFields[knNames.indexOf(knEdit[1])]; answer = knEdit[2]; }
+  else if (v.stage === "REVIEW") {
+    const parsed = parseUtterance(raw);
+    if (parsed.mentioned.length === 1) { field = parsed.mentioned[0]; }
+    else if (/^(note|ಟಿಪ್ಪಣಿ)\s/u.test(raw)) { field = "visitNotes"; }
+    else { invalidate(s); return retry(s, "Name one field to correct, for example change observations to no fever.", "ತಿದ್ದಬೇಕಾದ ಒಂದೇ ವಿವರ ಹೇಳಿ. ಉದಾಹರಣೆಗೆ ಗಮನಿಸಿದ ವಿವರಗಳು ತಿದ್ದುಪಡಿ ಜ್ವರ ಇಲ್ಲ."); }
   }
-
-  if (parsed.intent === "save_visit") {
-    const { bp, glucose } = session.draft;
-    const measurementsValid = bp && glucose && [bp.systolic, bp.diastolic].every(value => Number.isInteger(value) && value > 0) &&
-      Number.isFinite(glucose.value) && glucose.value > 0 && glucose.unit === "mg/dL";
-    const ready = session.patientConfirmed && patients.some(p => p.id === session.draft.patientId) &&
-      measurementsValid && voice.glucoseContext && voice.followUpDate &&
-      validDate(voice.followUpDate) && session.draft.visitDate && validDate(session.draft.visitDate) &&
-      !Object.values(voice.issues).some(Boolean) && !voice.notesIssue && voice.followUpConfirmed && voice.reviewConfirmed && voice.confirmedAt &&
-      voice.confirmedSnapshot === snapshot(session);
-    if (!ready) return { session, reply: say(session, 'The visit cannot be saved yet. Confirm the patient, both measurements, glucose context, follow-up date, and the complete summary first. Say "Retry" to hear the next question.', "ಇನ್ನೂ ಉಳಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ಮೊದಲು ರೋಗಿಯ ಗುರುತು, ಎರಡೂ ಅಳತೆಗಳು, ಶುಗರ್ ಪರೀಕ್ಷೆಯ ಸಂದರ್ಭ, ಮುಂದಿನ ಭೇಟಿಯ ದಿನಾಂಕ ಮತ್ತು ಸಂಪೂರ್ಣ ಸಾರಾಂಶವನ್ನು ದೃಢಪಡಿಸಿ. ಮುಂದಿನ ಪ್ರಶ್ನೆಗೆ ಮತ್ತೆ ಹೇಳಿ ಎಂದು ಹೇಳಿ.") };
-    const visit: ConfirmedVisit = {
-      ...session.draft, patientId: session.draft.patientId!, visitDate: session.draft.visitDate!, confirmedAt: voice.confirmedAt!,
-      glucoseContext: voice.glucoseContext, followUpDate: voice.followUpDate,
+  if (!field) return next(s);
+  invalidate(s);
+  const skip = /^(skip|ಬಿಡಿ|ಬಿಟ್ಟುಬಿಡಿ)$/u.test(normalizeTranscript(answer));
+  const invalid = () => { v.awaiting = field; v.stage = "CLARIFICATION"; return retry(s, "That value is unclear. " + question(s, field!), "ಆ ವಿವರ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ. " + question(s, field!)); };
+  if (skip && ["category", "observations", "glucoseContext", "visitDate"].includes(field)) return invalid();
+  if (skip) {
+    delete d[field];
+    if (field === "glucose") delete d.glucoseContext;
+  } else if (field === "category") {
+    const categories: Record<string, NonNullable<typeof d.category>> = {
+      household: "household", "general household": "household", "ಸಾಮಾನ್ಯ ಮನೆ ಭೇಟಿ": "household",
+      "maternal/newborn follow-up": "maternal-newborn", "maternal newborn": "maternal-newborn", "maternal-newborn": "maternal-newborn", "ತಾಯಿ ಮತ್ತು ನವಜಾತ ಶಿಶು ಭೇಟಿ": "maternal-newborn",
+      immunisation: "immunisation", immunization: "immunisation", "ಲಸಿಕೆ": "immunisation",
     };
-    voice.stage = "SAVE_REQUESTED";
-    session.status = "processing";
-    voice.failedAttempts = 0;
-    return { session, reply: say(session, "The confirmed visit is ready. Save requested; waiting for the app to report the result.", "ದೃಢಪಡಿಸಿದ ಭೇಟಿಯನ್ನು ಉಳಿಸಲಾಗುತ್ತಿದೆ. ಫಲಿತಾಂಶಕ್ಕಾಗಿ ಕಾಯಿರಿ."), confirmedVisit: visit,
-      action: { type: "SAVE_VISIT", visit, metadata: { glucoseContext: voice.glucoseContext!, followUpDate: voice.followUpDate!, observations: [...voice.observations] } } };
-  }
-  if (!session.patientConfirmed) return fail(session, say(session, "Please confirm the patient before recording observations.", "ವಿವರಗಳನ್ನು ದಾಖಲಿಸುವ ಮೊದಲು ರೋಗಿಯ ಗುರುತನ್ನು ದೃಢಪಡಿಸಿ."));
-  if (parsed.intent === "yes") {
-    if (voice.awaiting === "followUpConfirmation" && voice.followUpDate) {
-      voice.failedAttempts = 0;
-      voice.followUpConfirmed = true;
-      return nextPrompt(session, patients);
+    const category = categories[normalizeTranscript(answer)];
+    if (!category) return invalid();
+    if (d.category && d.category !== category) v.answered = v.answered.filter(f => !["observations","counselling","services","referral","accompaniment"].includes(f));
+    d.category = category;
+  } else if (["observations", "counselling", "services", "referral", "accompaniment", "visitNotes"].includes(field)) {
+    if (!answer || answer.length > 10000 || /^(yes|ಹೌದು|confirm details|ವಿವರಗಳನ್ನು ದೃಢಪಡಿಸಿ)$/iu.test(answer)) return invalid();
+    (d as unknown as Record<string, unknown>)[field] = answer;
+  } else if (field === "followUpDate" || field === "visitDate") {
+    const clean = normalizeTranscript(answer).replace(/^(?:followup|visit date)\s*(?:to|on)?\s*/u, "");
+    const date = field === "visitDate" ? (validDate(clean) ? clean : undefined) : resolveFollowUp(clean, now).date;
+    if (!date || (field === "followUpDate" && date < d.visitDate!)) return invalid();
+    d[field] = date;
+    if (d.followUpDate && d.visitDate && d.followUpDate < d.visitDate) {
+      v.answered = v.answered.filter(f => f !== "followUpDate"); delete d.followUpDate;
     }
-    if (voice.stage === "REVIEW" && !voice.reviewConfirmed) {
-      voice.failedAttempts = 0;
-      voice.reviewConfirmed = true;
-      voice.confirmedAt = nowISO;
-      voice.confirmedSnapshot = snapshot(session);
-      return { session, reply: say(session, 'Visit summary confirmed. Say "Save visit" to request saving, or say a correction.', "ವಿವರಗಳು ದೃಢಪಟ್ಟಿವೆ. ಭೇಟಿಯ ವಿವರಗಳನ್ನು ಉಳಿಸಿ ಎಂದು ಹೇಳಿ.") };
-    }
-    return { session, reply: voice.reviewConfirmed ? say(session, 'Already confirmed. Say "Save visit".', "ಈಗಾಗಲೇ ದೃಢಪಟ್ಟಿದೆ. ಭೇಟಿಯ ವಿವರಗಳನ್ನು ಉಳಿಸಿ ಎಂದು ಹೇಳಿ.") : say(session, "Please answer the requested field before confirming. Say Retry to hear the question.", "ದೃಢಪಡಿಸುವ ಮೊದಲು ಕೇಳಿದ ವಿವರವನ್ನು ಹೇಳಿ. ಪ್ರಶ್ನೆಯನ್ನು ಮತ್ತೆ ಕೇಳಲು ಮತ್ತೆ ಹೇಳಿ ಎಂದು ಹೇಳಿ.") };
+  } else {
+    const normalized = normalizeTranscript(answer);
+    const prefixed = field === "bp" && !/\bbp\b/.test(normalized) ? `bp ${answer}`
+      : field === "glucose" && !/\bglucose\b/.test(normalized) ? `sugar ${answer}` : answer;
+    const parsed = parseUtterance(prefixed);
+    if (Object.keys(parsed.issues).length || !parsed[field as "bp" | "glucose" | "glucoseContext"] || parsed.mentioned.some(f => f !== field)) return invalid();
+    if (field === "bp") d.bp = parsed.bp;
+    if (field === "glucose") d.glucose = parsed.glucose;
+    if (field === "glucoseContext") d.glucoseContext = parsed.glucoseContext;
   }
-  if (parsed.intent === "no") {
-    voice.failedAttempts = 0;
-    invalidate(session);
-    if (voice.awaiting === "followUpConfirmation") {
-      voice.followUpConfirmed = false;
-      voice.issues.followUpDate = "Please say the correct follow-up date as YYYY-MM-DD.";
-      return nextPrompt(session, patients);
-    }
-    return { session, reply: say(session, 'Please specify the correction, for example "Change sugar to 115" or "Change follow-up to 2026-12-04".', "ಯಾವ ವಿವರ ತಿದ್ದಬೇಕು ಎಂದು ಹೇಳಿ. ಉದಾಹರಣೆಗೆ ಶುಗರ್ ನೂರ ಹದಿನೈದು ಮಾಡು ಎಂದು ಹೇಳಿ.") };
-  }
-  // Contextual answers are only expanded when we explicitly asked for that field.
-  let observation = parsed;
-  if (voice.awaiting === "followUpDate" && ((!parsed.mentioned.length && !parsed.observations) || /^\d{4}-\d{2}-\d{2}[.!?]?$/.test(parsed.normalized))) {
-    observation = parseUtterance(`follow-up ${transcript}`);
-  }
-  else if (voice.awaiting === "glucose" && /^\d+(?:\.\d+)?$/.test(parsed.normalized)) observation = parseUtterance(`sugar ${parsed.normalized}`);
-  else if (voice.awaiting === "bp" && /^\d+\s*(?:by|over|\/|ಬೈ|ಮೇಲೆ)\s*\d+$/.test(parsed.normalized)) observation = parseUtterance(`bp ${parsed.normalized}`);
-  if (observation.intent === "record_visit" || observation.intent === "correct_value") {
-    const previousNotes = session.draft.visitNotes;
-    applyObservation(session, observation, nowISO);
-    const result = nextPrompt(session, patients);
-    if (observation.mentioned.some(field => voice.issues[field])) return fail(session, result.reply);
-    voice.failedAttempts = 0;
-    if (session.draft.visitNotes !== previousNotes) result.reply = say(session,
-      "The unstructured note has been added for review. ", "ಟಿಪ್ಪಣಿಯನ್ನು ಪರಿಶೀಲನೆಗಾಗಿ ಸೇರಿಸಲಾಗಿದೆ. ") + result.reply;
-    else if (observation.mentioned.length && !voice.notesIssue) result.reply += say(session,
-      ' Only the listed fields were captured from this phrase. Other observations were not recorded as notes; say "Note" followed by those details.',
-      " ಈ ಮಾತಿನಿಂದ ತೋರಿಸಿದ ಅಳತೆಗಳು ಮಾತ್ರ ದಾಖಲಾಗಿವೆ. ಬೇರೆ ವಿಷಯಗಳನ್ನು ಟಿಪ್ಪಣಿಯಾಗಿ ದಾಖಲಿಸಿಲ್ಲ; ಟಿಪ್ಪಣಿ ಎಂದು ಆರಂಭಿಸಿ ಆ ವಿವರಗಳನ್ನು ಮತ್ತೆ ಹೇಳಿ.");
-    if (observation.intent === "correct_value" && observation.glucose) result.reply = say(session, `Blood glucose updated to ${observation.glucose.value}. `, `ಶುಗರ್ ಪ್ರಮಾಣವನ್ನು ${observation.glucose.value}ಕ್ಕೆ ಬದಲಿಸಲಾಗಿದೆ. `) + result.reply;
-    return result;
-  }
-  return fail(session, say(session, 'I could not identify a supported command. Try "BP 120 by 80, sugar 110", "Change sugar to 115", "Retry", or "Cancel".', "ಈ ಮಾತನ್ನು ದಾಖಲಿಸಲು ಆಗಲಿಲ್ಲ. ಬಿಪಿ ಅಥವಾ ಶುಗರ್ ಪ್ರಮಾಣ ಹೇಳಿ. ಬೇರೆ ಗಮನಿಸಿದ ವಿಷಯವನ್ನು ಟಿಪ್ಪಣಿ ಎಂದು ಆರಂಭಿಸಿ ಹೇಳಿ; ನಂತರ ಪರಿಶೀಲಿಸಿ. ಅಥವಾ ಮತ್ತೆ ಹೇಳಿ ಅಥವಾ ರದ್ದು ಎಂದು ಹೇಳಿ."));
+  if (!v.answered.includes(field)) v.answered.push(field);
+  v.glucoseContext = d.glucoseContext; v.followUpDate = d.followUpDate;
+  v.failedAttempts = 0;
+  return next(s);
 }

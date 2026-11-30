@@ -56,7 +56,15 @@ export function validateVisit(input: unknown): ConfirmedVisit {
   if (!isText(submissionId) || !isUuid(submissionId)) throw new Error("submissionId must be a UUID");
   if (!isText(patientId)) throw new Error("patientId is required");
   if (!isDate(visitDate)) throw new Error("visitDate must be a real date in yyyy-mm-dd format");
-  if (bp === undefined && glucose === undefined) throw new Error("bp or glucose is required");
+  if (!["household", "maternal-newborn", "immunisation"].includes(String(input.category))) throw new Error("Visit category is required");
+  if (!isText(input.observations)) throw new Error("Reported observations are required (say none if none reported)");
+  if (input.confirmationSource !== "voice") throw new Error("Explicit voice confirmation is required");
+  for (const key of ["observations", "counselling", "services", "referral", "accompaniment"] as const) {
+    if (input[key] !== undefined && (typeof input[key] !== "string" || input[key].length > 10000)) throw new Error(`${key} must be text of at most 10000 characters`);
+  }
+  for (const key of ["correctionOf", "verificationId"] as const) {
+    if (input[key] !== undefined && (typeof input[key] !== "string" || !isUuid(input[key]))) throw new Error(`${key} must be a UUID`);
+  }
 
   let pressure: BloodPressure | undefined;
   if (bp !== undefined) {
@@ -82,6 +90,8 @@ export function validateVisit(input: unknown): ConfirmedVisit {
   if (glucoseContext !== undefined && !isGlucoseContext(glucoseContext)) {
     throw new Error("glucoseContext must be fasting, random, or after-food");
   }
+  if (glucose !== undefined && glucoseContext === undefined) throw new Error("Glucose context is required when glucose is recorded");
+  if (glucose === undefined && glucoseContext !== undefined) throw new Error("Glucose context requires a glucose reading");
   const followUpDate = input.followUpDate;
   if (followUpDate !== undefined && (!isDate(followUpDate) || followUpDate < visitDate)) {
     throw new Error("followUpDate must be a real date on or after the visit date");
@@ -92,6 +102,10 @@ export function validateVisit(input: unknown): ConfirmedVisit {
     patientId,
     visitDate,
     confirmedAt,
+    confirmationSource: "voice",
+    category: input.category as ConfirmedVisit["category"],
+    observations: input.observations as string,
+    ...Object.fromEntries(["counselling", "services", "referral", "accompaniment", "correctionOf", "verificationId"].filter(key => input[key] !== undefined).map(key => [key, input[key]])),
     ...(visitNotes?.trim() ? { visitNotes: visitNotes.trim() } : {}),
     ...(pressure ? { bp: pressure } : {}),
     ...(sugar ? { glucose: sugar } : {}),

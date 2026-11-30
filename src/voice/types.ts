@@ -6,6 +6,7 @@ export type Intent = "start_visit" | "patient_name" | "yes" | "no" | "record_vis
   "correct_value" | "save_visit" | "cancel" | "retry" | "unknown";
 export type GlucoseContext = "fasting" | "random" | "after-food";
 export type Field = "bp" | "glucose" | "glucoseContext" | "followUpDate" | "visitDate";
+export type CaptureField = Field | "category" | "observations" | "counselling" | "services" | "referral" | "accompaniment" | "visitNotes";
 export type Stage = "IDLE" | "PATIENT_SELECTION" | "PATIENT_CONFIRMATION" |
   "VISIT_CAPTURE" | "CLARIFICATION" | "REVIEW" | "SAVE_REQUESTED";
 
@@ -35,7 +36,9 @@ export interface VoiceState {
   confirmedAt?: string;
   confirmedSnapshot?: string;
   issues: Partial<Record<Field, string>>;
-  awaiting?: Field | "followUpConfirmation";
+  awaiting?: CaptureField | "followUpConfirmation";
+  answered: CaptureField[];
+  patient?: Patient;
   failedAttempts: number;
   observations: string[];
   notesIssue?: boolean;
@@ -46,7 +49,7 @@ export interface SaveAction {
   type: "SAVE_VISIT";
   visit: ConfirmedVisit;
   // Structured context/date and reviewed notes also travel in visit.
-  metadata: { glucoseContext: GlucoseContext; followUpDate: string; observations: string[] };
+  metadata: { glucoseContext?: GlucoseContext; followUpDate?: string; observations: string[] };
 }
 export interface VoiceTurnResult extends TurnResult {
   session: VoiceSession;

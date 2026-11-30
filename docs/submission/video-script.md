@@ -1,32 +1,31 @@
-# Demo video script (limit: 3 minutes)
+# Demo video script — under three minutes
 
-## Before recording
+Use the updated build with fictional records. Prefer a physical Android Chrome
+device only after its Kannada audio has actually passed the device checklist.
+Otherwise disclose simulated/desktop audio limitations. Do not claim hosted
+verification until the new migration, Auth settings and three test accounts pass.
 
-- Use Chrome on a laptop or Android phone, with internet. Allow the microphone.
-- Open <https://vox-seva-health.vercel.app>. Use a signed-in account if sign-in works;
-  otherwise choose **Continue with Local Demo Mode** and say that it is demo mode.
-- Do one full practice run. Use fictional data only. Hide email addresses and keys.
-- Record screen and voice together.
+Use **fictional Local Demo Mode (no keys)** for judges, or an approved ASHA test
+account. There is no sign-up and no patient account. Allow microphone access.
+Practice the one-response-per-microphone-tap flow; hide credentials and emails.
 
-## Script (about 2 minutes 40 seconds)
+| Time | Show and say |
+|---|---|
+| 0:00–0:20 | “ASHA workers report household, maternal/newborn and immunisation visits. VoxSeva records their reports; it does not diagnose or prescribe.” Point to the labelled storage mode. |
+| 0:20–0:45 | Begin in default Kannada. Say “ಪಿ ಒಂದು ಸೊನ್ನೆ ಎರಡು”. The app asks for the name without revealing it. Say “ಮೀನಾ” to demonstrate rejection, then “ಲಕ್ಷ್ಮಿ”. Explain that “ಹೌದು” alone cannot verify a patient. |
+| 0:45–1:25 | Choose “ಸಾಮಾನ್ಯ ಮನೆ ಭೇಟಿ”. Report “ಜ್ವರ ಇಲ್ಲ”; counselling “ಕೈ ತೊಳೆಯುವ ಬಗ್ಗೆ ತಿಳಿಸಿದೆ”. Say “ಬಿಡಿ” separately for services, referral, accompaniment, BP, glucose and follow-up. Explain that a useful visit does not require vitals. |
+| 1:25–1:55 | Hear the complete Kannada read-back. Say “ಗಮನಿಸಿದ ವಿವರಗಳು ತಿದ್ದುಪಡಿ ಜ್ವರ ಇಲ್ಲ, ನಿದ್ರೆ ಸರಿಯಾಗಿದೆ”. Show that confirmation must be renewed. |
+| 1:55–2:15 | Say “ವಿವರಗಳನ್ನು ದೃಢಪಡಿಸಿ”. Then separately say “ಭೇಟಿ ಸಲ್ಲಿಸಿ”. Wait for the returned saved record and success screen. |
+| 2:15–2:35 | Refresh and open Recent visits. Show the stored observation and record ID; point out Add linked correction preserves the original. |
+| 2:35–2:55 | Show English selection on a fresh visit and the other two categories. Explain approved-worker connected access, scoped verification and safe retries; disclose hosted/device checks still pending, if applicable. |
 
-| Time | Show | Say or do |
-|---|---|---|
-| 0:00–0:20 | Title slide | "Health workers record readings during home visits. VoxSeva lets them speak instead of type, and check before saving." |
-| 0:20–0:35 | App start screen | Point out the storage mode and "voice recordings are never stored". |
-| 0:35–0:55 | Begin visit | **Begin visit** → **Speak patient name** → "Lakshmi" → confirm with "Yes". |
-| 0:55–1:20 | Capture screen | **Start listening** → "BP 130 by 85, sugar 110 fasting, follow up" and a full date → confirm the date with "Yes". |
-| 1:20–1:45 | Correction | **Make a correction** → **Start listening** → "Change sugar to 115". Show the new value. |
-| 1:45–2:05 | Review | Read the summary aloud. **Confirm details**, then **Save visit**. |
-| 2:05–2:20 | Saved screen | Show "Visit Saved Successfully", refresh, open **Recent visits**. |
-| 2:20–2:30 | Kannada | Switch language and say one reading in Kannada. |
-| 2:30–2:45 | Closing slide | "Built with React, Supabase for connected storage and browser storage for the no-key demo. Next: field testing with health workers." |
+Optional vitals example for a longer practice run: answer BP with
+“ಬಿಪಿ ನೂರ ಇಪ್ಪತ್ತು ಬೈ ಎಂಬತ್ತು”, glucose with “ಶುಗರ್ ನೂರ ಹತ್ತು”, then
+context “ಖಾಲಿ ಹೊಟ್ಟೆ”. Correct with “ಶುಗರ್ ನೂರ ಹದಿನೈದು ಮಾಡು”.
 
-## After recording
-
-- [ ] Length is 3:00 or less
-- [ ] The microphone interaction, a spoken correction and a successful save are visible
-- [ ] No keys, passwords or personal details appear
-- [ ] Uploaded to YouTube as **Public** or **Unlisted**
-- [ ] The link opens in a private browser window
-- [ ] The link is added to `README.md` and `COMPLIANCE.md`
+- [ ] Duration is no more than 3:00.
+- [ ] Real microphone, spoken confirmation, a correction and a separate submit are visible.
+- [ ] No real patient information, emails, tokens or passwords appear.
+- [ ] Audio claims match tested hardware; Pixel viewport emulation is not Android audio evidence.
+- [ ] Uploaded Public/Unlisted video opens in a private browser window.
+- [ ] Add the video link to the README and submission checklist.

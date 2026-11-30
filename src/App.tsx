@@ -9,6 +9,7 @@ import { createSpeechController, detectMicrophoneCapability, type SpeechControll
 import { getVoiceCapability, speak, stopSpeaking } from "./voice/speaker";
 import "./styles/app.css";
 import { translate } from "./shared/localization";
+import { VerificationRequiredError } from "./shared/submissionError";
 import type { Language } from "./shared/contracts";
 
 type Screen = "welcome" | "patient" | "capture" | "review" | "success";
@@ -65,11 +66,11 @@ export default function App({ repository: initialRepository, localRepository, no
   const [reply, setReply] = useState("ಪರಿಶೀಲಿಸಿ ದೃಢಪಡಿಸಿದ ಬಳಿಕವೇ ಭೇಟಿಯ ವಿವರಗಳು ಉಳಿಯುತ್ತವೆ.");
   const [transcript, setTranscript] = useState("");
   const [typedTurn, setTypedTurn] = useState("");
-  const [patientQuery, setPatientQuery] = useState("");
-  const [candidates, setCandidates] = useState<Patient[]>([]);
+  const [accessReady, setAccessReady] = useState(false);
   const [savedVisit, setSavedVisit] = useState<Visit | null>(null);
   const [pendingVisit, setPendingVisit] = useState<ConfirmedVisit | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [speechState, setSpeechState] = useState("idle");
@@ -83,14 +84,13 @@ export default function App({ repository: initialRepository, localRepository, no
     return () => window.speechSynthesis?.removeEventListener("voiceschanged", update);
   }, [language]);
   const sessionRef = useRef(session);
-  const patientsRef = useRef(patients);
   const saveInFlight = useRef(false);
+  const turnInFlight = useRef(false);
   const accessRef = useRef({ repository, userId: authSession?.user.id });
   const speechController = useRef<SpeechController | null>(null);
   const capability = useMemo(() => detectMicrophoneCapability(), []);
 
   sessionRef.current = session;
-  patientsRef.current = patients;
   accessRef.current = { repository, userId: authSession?.user.id };
 
   useEffect(() => {
@@ -104,6 +104,7 @@ export default function App({ repository: initialRepository, localRepository, no
 
   useEffect(() => {
     let active = true;
+    setAccessReady(false);
     if (repository.mode !== "supabase") {
       setAuthSession(null);
       setAuthError("");
@@ -164,6 +165,8 @@ export default function App({ repository: initialRepository, localRepository, no
 
   useEffect(() => {
     if (repository.mode !== "supabase") return;
+    stopSpeaking();
+    void speechController.current?.abortListening().catch(() => {});
     const newSession = createSession(language);
     sessionRef.current = newSession;
     setSession(newSession);
@@ -176,6 +179,7 @@ export default function App({ repository: initialRepository, localRepository, no
   useEffect(() => {
     let active = true;
     if (repository.mode === "supabase" && (!authReady || !authenticatedUserId)) {
+      setAccessReady(false);
       if (authReady) {
         setPatients([]);
         setVisits([]);
@@ -188,10 +192,11 @@ export default function App({ repository: initialRepository, localRepository, no
       setVisits([]);
     }
     setLoading(true);
-    Promise.all([repository.listPatients(), repository.listVisits()])
-      .then(([patientRows, visitRows]) => {
+    setAccessReady(false);
+    repository.checkAccess().then(() => repository.listVisits())
+      .then((visitRows) => {
         if (!active) return;
-        setPatients(patientRows);
+        setAccessReady(true);
         setVisits(visitRows);
         setError("");
       })
@@ -204,7 +209,7 @@ export default function App({ repository: initialRepository, localRepository, no
     return () => {
       active = false;
     };
-  }, [repository, authReady, authenticatedUserId]);
+  }, [repository, authReady, authenticatedUserId, loadAttempt]);
 
   const sayReply = (text: string) => {
     void speak(text, {
@@ -221,7 +226,7 @@ export default function App({ repository: initialRepository, localRepository, no
   };
 
   const goHome = () => {
-    if (saveInFlight.current) return;
+    if (saveInFlight.current || turnInFlight.current || pendingVisit) return;
     stopAudio();
     setScreen("welcome");
   };
@@ -253,6 +258,21 @@ export default function App({ repository: initialRepository, localRepository, no
     } catch (saveError) {
       if (!isCurrentAccess()) return;
       setError(messageOf(saveError));
+      if (saveError instanceof VerificationRequiredError) {
+        const retrySession: VoiceSession = structuredClone(sessionRef.current);
+        retrySession.patientConfirmed = false;
+        delete retrySession.draft.verificationId;
+        retrySession.voice.stage = "PATIENT_SELECTION";
+        retrySession.voice.reviewConfirmed = false;
+        delete retrySession.voice.confirmedAt;
+        delete retrySession.voice.confirmedSnapshot;
+        delete retrySession.voice.patient;
+        sessionRef.current = retrySession;
+        setSession(retrySession); setPatients([]); setPendingVisit(null); setScreen("patient");
+        const message = language === "kn-IN" ? "ಪರಿಶೀಲನೆಯ ಅವಧಿ ಮುಗಿದಿದೆ. ವಿವರಗಳು ಉಳಿದಿವೆ. ಅದೇ ರೋಗಿಯ ಐಡಿ ಮತ್ತು ಹೆಸರು ಮತ್ತೆ ಹೇಳಿ, ನಂತರ ಧ್ವನಿಯಲ್ಲಿ ದೃಢಪಡಿಸಿ." : "Verification expired. Your draft is retained. Repeat the same patient ID and name, then confirm aloud again.";
+        setReply(message); sayReply(message);
+        return;
+      }
       const retrySession: VoiceSession = {
         ...sessionRef.current, status: "confirming",
         voice: { ...sessionRef.current.voice, stage: "REVIEW" },
@@ -260,7 +280,7 @@ export default function App({ repository: initialRepository, localRepository, no
       sessionRef.current = retrySession;
       setSession(retrySession);
       setScreen("review");
-      const failureReply = language === "kn-IN" ? "ಉಳಿಸಲು ಆಗಲಿಲ್ಲ. ಇದೇ ಭೇಟಿಯನ್ನು ಮತ್ತೆ ಉಳಿಸಿ ಅಥವಾ ತಿದ್ದುಪಡಿ ಮಾಡಿ ಮತ್ತೆ ದೃಢಪಡಿಸಿ." : "Saving was not confirmed. Retry the same visit, or make a correction and confirm again.";
+      const failureReply = language === "kn-IN" ? "ಉಳಿದಿದೆಯೇ ಎಂಬುದು ದೃಢವಾಗಿಲ್ಲ. ಇದೇ ಸಲ್ಲಿಕೆಯನ್ನು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ. ಉಳಿದ ನಂತರ ತಿದ್ದುಪಡಿ ದಾಖಲೆ ಸೇರಿಸಬಹುದು." : "Save outcome is uncertain. Retry the same submission. Once saved, add a linked correction if needed.";
       setReply(failureReply);
       sayReply(failureReply);
     } finally {
@@ -269,43 +289,46 @@ export default function App({ repository: initialRepository, localRepository, no
     }
   };
 
-  const applyTurn = (value: string, fromVoice = false, announce = fromVoice) => {
-    if (saveInFlight.current) return;
-    setPendingVisit(null);
-    const result = processTurn(sessionRef.current, value, patientsRef.current, new Date().toISOString());
-    sessionRef.current = result.session;
-    setSession(result.session);
-    setReply(result.reply);
-    setError("");
-    setCandidates(result.candidates ?? []);
-    setScreen(stageScreen(result.session));
-    if (fromVoice) setTranscript(value);
-    if (result.action?.type === "SAVE_VISIT") {
-      void saveConfirmedVisit({
-        ...result.action.visit,
-        glucoseContext: result.action.metadata.glucoseContext,
-        followUpDate: result.action.metadata.followUpDate,
-      });
-    } else if (announce) {
-      sayReply(result.reply);
-    }
+  const applyTurn = async (value: string, fromVoice = false, announce = true) => {
+    if (saveInFlight.current || turnInFlight.current || pendingVisit) return;
+    turnInFlight.current = true;
+    setBusy(true);
+    const access = accessRef.current;
+    try {
+      const result = await processTurn(sessionRef.current, value, repository, new Date().toISOString(), fromVoice ? "voice" : "typed");
+      if (access.repository !== accessRef.current.repository || access.userId !== accessRef.current.userId) return;
+      sessionRef.current = result.session;
+      setSession(result.session);
+      setReply(result.reply);
+      setError("");
+      if (result.session.voice.patient) setPatients([result.session.voice.patient]);
+      setScreen(stageScreen(result.session));
+      if (fromVoice) setTranscript(value);
+      if (result.action?.type === "SAVE_VISIT") {
+        await saveConfirmedVisit(result.action.visit);
+      } else if (announce) {
+        sayReply(result.reply);
+      }
+    } catch (failure) {
+      if (access.repository === accessRef.current.repository && access.userId === accessRef.current.userId) setError(messageOf(failure));
+    } finally { turnInFlight.current = false; setBusy(false); }
   };
 
-  const beginVisit = () => {
-    if (saveInFlight.current) return;
+  const beginVisit = (correctionOf?: string) => {
+    if (saveInFlight.current || turnInFlight.current || pendingVisit || !accessReady) return;
     stopAudio();
     const newSession = createSession(language);
+    if (correctionOf) newSession.draft.correctionOf = correctionOf;
     sessionRef.current = newSession;
     setSession(newSession);
     setTranscript("");
-    setCandidates([]);
     setSavedVisit(null);
     setPendingVisit(null);
     applyTurn("Start patient visit", false, true);
   };
 
   const listen = () => {
-    if (saveInFlight.current) return;
+    if (saveInFlight.current || turnInFlight.current || pendingVisit) return;
     const controller = speechController.current;
     if (!controller) {
       setSpeechNotice(language === "kn-IN" ? "ಮೈಕ್ರೊಫೋನ್ ಇನ್ನೂ ಸಿದ್ಧವಾಗಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ." : "The microphone is not ready yet. Please try again.");
@@ -319,7 +342,7 @@ export default function App({ repository: initialRepository, localRepository, no
     stopSpeaking();
     const started = controller.startListening({
       locale: sessionRef.current.language,
-      onTranscript: (spoken) => applyTurn(spoken, true),
+      onTranscript: (spoken) => { void applyTurn(spoken, true); },
       onStateChange: (next) => setSpeechState(next.status),
       onError: (problem) => {
         const result = processRecognitionFailure(sessionRef.current, problem.code);
@@ -343,7 +366,7 @@ export default function App({ repository: initialRepository, localRepository, no
   };
 
   const chooseRepository = (nextRepository: VisitRepository) => {
-    if (saveInFlight.current) return;
+    if (saveInFlight.current || turnInFlight.current || pendingVisit) return;
     stopAudio();
     try {
       if (nextRepository.mode === "demo") window.localStorage.setItem(MODE_PREFERENCE, "demo");
@@ -352,10 +375,8 @@ export default function App({ repository: initialRepository, localRepository, no
     setRepository(nextRepository);
     setPatients([]);
     setVisits([]);
-    setCandidates([]);
     setTranscript("");
     setTypedTurn("");
-    setPatientQuery("");
     setLoading(true);
     setScreen("welcome");
     const newSession = createSession(language);
@@ -369,7 +390,7 @@ export default function App({ repository: initialRepository, localRepository, no
   const changeRepository = () => { if (localRepository) chooseRepository(localRepository); };
 
   const signOut = async () => {
-    if (!supabaseClient) return;
+    if (!supabaseClient || turnInFlight.current || saveInFlight.current || pendingVisit) return;
     stopAudio();
     setBusy(true);
     setError("");
@@ -386,24 +407,8 @@ export default function App({ repository: initialRepository, localRepository, no
     }
   };
 
-  const confirmSelectedPatient = (patient: Patient) => {
-    if (sessionRef.current.voice.stage === "PATIENT_SELECTION") {
-      applyTurn(patient.id, false, true);
-      return;
-    }
-    applyTurn("Yes", false, true);
-  };
-
-  const saveAfterReview = () => {
-    if (sessionRef.current.voice.stage === "REVIEW" && !sessionRef.current.voice.reviewConfirmed) {
-      applyTurn("Yes", false, true);
-      return;
-    }
-    applyTurn(t("Save visit"));
-  };
-
   const openSavedVisit = async (id: string) => {
-    if (saveInFlight.current) return;
+    if (saveInFlight.current || turnInFlight.current || pendingVisit) return;
     stopAudio();
     const access = accessRef.current;
     setBusy(true);
@@ -422,17 +427,11 @@ export default function App({ repository: initialRepository, localRepository, no
     }
   };
 
-  const matchingPatients = patients.filter((patient) => {
-    const query = patientQuery.trim().normalize("NFC").toLowerCase();
-    return !query || patient.name.normalize("NFC").toLowerCase().includes(query) ||
-      patient.nameEn.normalize("NFC").toLowerCase().includes(query) ||
-      patient.id.toLowerCase().includes(query) || patient.village.toLowerCase().includes(query);
-  });
   const selectedPatient = patients.find((patient) => patient.id === session.draft.patientId);
   const isListening = speechState === "listening" || speechState === "starting";
   const isLocalMode = repository.mode === "demo";
   const storageLabel = isLocalMode ? t("Local Demo Mode") : t("Supabase Connected Mode");
-  const modeNotice = isLocalMode ? t("Visits are saved privately in this browser.") : notice;
+  const modeNotice = isLocalMode ? (language === "kn-IN" ? "ಕಲ್ಪಿತ ಸ್ಥಳೀಯ ಡೆಮೊ · ಕೀ ಬೇಡ · ಭೇಟಿಗಳು ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಮಾತ್ರ ಉಳಿಯುತ್ತವೆ." : "Fictional Local Demo Mode · No keys · Visits stay in this browser.") : notice;
   const isReviewConfirmed = session.voice.reviewConfirmed;
 
   if (repository.mode === "supabase" && !authReady) {
@@ -468,10 +467,10 @@ export default function App({ repository: initialRepository, localRepository, no
           <div><span className="eyebrow">SCALER × WISPR HEALTH PROTOTYPE</span><h1>{t("Your voice visit workspace")}</h1></div>
           <label className="chat-language">
             <span>{t("Language")}</span>
-            <select value={language} disabled={session.voice.stage !== "IDLE"} onChange={(event) => {
+            <select value={language} disabled={busy || Boolean(pendingVisit) || (screen !== "welcome" && screen !== "success")} onChange={(event) => {
               const next = event.target.value as "en-IN" | "kn-IN";
               setLanguage(next);
-              if (session.voice.stage === "IDLE") {
+              if (screen === "welcome" || screen === "success") {
                 const nextSession = createSession(next);
                 sessionRef.current = nextSession;
                 setSession(nextSession);
@@ -486,16 +485,14 @@ export default function App({ repository: initialRepository, localRepository, no
 
         {error && (
           <div className="alert alert-error" role="alert">
-            <div><strong>{t("We couldn’t complete that request.")}</strong><p>{language === "kn-IN" ? "ದಾಖಲೆ ಉಳಿದಿದೆ ಎಂದು ದೃಢಪಡಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ ಅಥವಾ ಮಾಹಿತಿ ತರಲು ಆಗಲಿಲ್ಲ. ಸಂಪರ್ಕ ಮತ್ತು ಖಾತೆಯ ಪ್ರವೇಶ ಪರಿಶೀಲಿಸಿ, ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ. ವಿವರಗಳನ್ನು ತಿದ್ದಿದರೆ ಮತ್ತೆ ದೃಢಪಡಿಸಿ." : error}</p>{language === "kn-IN" && <details><summary>ದೋಷದ ತಾಂತ್ರಿಕ ವಿವರಗಳು</summary><p>{error}</p></details>}</div>
+            <div><button type="button" className="button button-outline" disabled={busy} onClick={() => setLoadAttempt(attempt => attempt + 1)}>{language === "kn-IN" ? "ಪ್ರವೇಶ ಮತ್ತು ಇತಿಹಾಸವನ್ನು ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ" : "Retry access and history"}</button><strong>{t("We couldn’t complete that request.")}</strong><p>{language === "kn-IN" ? "ದಾಖಲೆ ಉಳಿದಿದೆ ಎಂದು ದೃಢಪಡಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ ಅಥವಾ ಮಾಹಿತಿ ತರಲು ಆಗಲಿಲ್ಲ. ಸಂಪರ್ಕ ಮತ್ತು ಖಾತೆಯ ಪ್ರವೇಶ ಪರಿಶೀಲಿಸಿ, ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ. ವಿವರಗಳನ್ನು ತಿದ್ದಿದರೆ ಮತ್ತೆ ದೃಢಪಡಿಸಿ." : error}</p>{language === "kn-IN" && <details><summary>ದೋಷದ ತಾಂತ್ರಿಕ ವಿವರಗಳು</summary><p>{error}</p></details>}</div>
             {repository.mode === "supabase" && localRepository && (
               <button className="button button-outline alert-action" onClick={changeRepository}>{t("Choose Local Demo Mode")}</button>
             )}
           </div>
         )}
         {loading && <p className="loading-line" role="status">{t("Loading fictional patients and saved visits…")}</p>}
-        {!loading && patients.length === 0 && !error && (
-          <div className="alert alert-error" role="alert">{t("No patient profiles are available in this storage mode.")}</div>
-        )}
+
 
         <p className="inline-notice" role="status">{language === "kn-IN"
           ? voiceAvailable ? "ಈ ಸಾಧನದಲ್ಲಿ ಕನ್ನಡ ಧ್ವನಿ ಲಭ್ಯವಿದೆ. ನಿಜವಾದ ಧ್ವನಿ ಪರೀಕ್ಷೆ ಮಾಡಲು ಸಹಾಯಕನ ಉತ್ತರ ಕೇಳಿ." : "ಈ ಸಾಧನದಲ್ಲಿ ಕನ್ನಡ ಧ್ವನಿ ಲಭ್ಯವಿಲ್ಲ. ಕನ್ನಡ ಧ್ವನಿಯನ್ನು ಸ್ಥಾಪಿಸಿ ಅಥವಾ ಹೊಂದುವ ಸಾಧನ ಬಳಸಿ. ಈಗ ಉತ್ತರಗಳು ಪಠ್ಯವಾಗಿ ಮಾತ್ರ ಕಾಣಿಸುತ್ತವೆ."
@@ -519,39 +516,15 @@ export default function App({ repository: initialRepository, localRepository, no
             <div className="chat-start">
               <div className={`voice-orb-wrap ${isListening ? "orb-active" : ""} ${speaking ? "orb-speaking" : ""}`}>
                 <span className="orb-ring orb-ring-one" /><span className="orb-ring orb-ring-two" />
-                <button className="voice-orb" type="button" onClick={beginVisit} disabled={loading || patients.length === 0} aria-label={language === "kn-IN" ? "ಹೊಸ ಧ್ವನಿ ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ" : "Start a new voice visit"}><span className="mic-icon" aria-hidden="true">●</span></button>
+                <button className="voice-orb" type="button" onClick={() => beginVisit()} disabled={loading || !accessReady || busy || Boolean(pendingVisit)} aria-label={language === "kn-IN" ? "ಹೊಸ ಧ್ವನಿ ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ" : "Start a new voice visit"}><span className="mic-icon" aria-hidden="true">●</span></button>
               </div>
               <h3>{t("Start a new visit")}</h3>
               <p>{t("Tap to begin. No patient details are saved until you review.")}</p>
-              <button className="button button-primary start-button" onClick={beginVisit} disabled={loading || patients.length === 0}>{t("Begin visit")} <span aria-hidden="true">→</span></button>
+              <button className="button button-primary start-button" onClick={() => beginVisit()} disabled={loading || !accessReady || busy || Boolean(pendingVisit)}>{t("Begin visit")} <span aria-hidden="true">→</span></button>
             </div>
           )}
 
-          {screen === "patient" && (
-            <div className="chat-stage">
-              <h3>{t("Who are you visiting?")}</h3>
-              <p className="stage-help">{t("Say the patient’s name, or select a fictional patient below.")}</p>
-              <label className="search-field">
-                <span className="sr-only">{t("Search fictional patients")}</span><span aria-hidden="true">⌕</span>
-                <input value={patientQuery} onChange={(event) => setPatientQuery(event.target.value)} placeholder={t("Search a name, village, or ID")} autoComplete="off" />
-              </label>
-              <div className="patient-list">
-                {(candidates.length ? candidates : matchingPatients).map((patient) => {
-                  const selected = patient.id === session.draft.patientId;
-                  return (
-                    <button className={`patient-option ${selected ? "patient-selected" : ""}`} key={patient.id} onClick={() => confirmSelectedPatient(patient)}>
-                      <span className="avatar">{initials(patient.nameEn)}</span>
-                      <span className="patient-main"><strong>{patient.nameEn}</strong><span lang="kn">{patient.name}</span></span>
-                      <span className="patient-location">{patient.village}<small>{patient.id}</small></span>
-                      <span className={`select-mark ${selected ? "select-mark-on" : ""}`} aria-hidden="true">{selected ? "✓" : "›"}</span>
-                    </button>
-                  );
-                })}
-                {!matchingPatients.length && !candidates.length && <p className="empty-hint">{t("No matching fictional patient. Try another spelling or patient ID.")}</p>}
-              </div>
-              <button className={`button ${isListening ? "button-stop" : "button-outline"}`} type="button" onClick={listen} disabled={!capability.supported && !isListening}>{isListening ? t("Stop listening") : t("Speak patient name")}</button>
-            </div>
-          )}
+          {screen === "patient" && (<div className="chat-stage"><h3>{language === "kn-IN" ? "ರೋಗಿಯ ಗುರುತು ಪರಿಶೀಲನೆ" : "Verify patient identity"}</h3><p>{language === "kn-IN" ? "ಮೊದಲು ಈಗಿರುವ ಐಡಿ, ನಂತರ ರೋಗಿಯ ಹೆಸರು ಹೇಳಿ." : "Say the existing ID first, then the registered name."}</p><button className="button button-outline" type="button" onClick={listen} disabled={busy}>{isListening ? t("Stop listening") : t("Start listening")}</button></div>)}
 
           {screen === "capture" && (
             <div className="chat-stage">
@@ -560,7 +533,7 @@ export default function App({ repository: initialRepository, localRepository, no
               <div className="chat-capture">
                 <div className={`capture-orb ${isListening ? "capture-orb-active" : ""} ${speaking ? "capture-orb-speaking" : ""}`} aria-hidden="true"><span className="orb-wave wave-a" /><span className="orb-wave wave-b" /><span className="capture-mic">●</span></div>
                 <p className="capture-status">{isListening ? t("Listening…") : speaking ? t("Speaking…") : t("Ready when you are")}</p>
-                <button className={`button ${isListening ? "button-stop" : "button-primary"}`} onClick={listen} disabled={!capability.supported && !isListening}>{isListening ? t("Stop listening") : t("Start listening")}</button>
+                <button className={`button ${isListening ? "button-stop" : "button-primary"}`} onClick={listen} disabled={busy || Boolean(pendingVisit)}>{isListening ? t("Stop listening") : t("Start listening")}</button>
                 {!capability.supported && <p className="inline-notice" role="status">{language === "kn-IN" ? "ಮೈಕ್ರೊಫೋನ್ ಗುರುತಿಸುವಿಕೆ ಲಭ್ಯವಿಲ್ಲ. ಬೆಂಬಲಿತ ಬ್ರೌಸರ್ ಅಥವಾ ಟೈಪ್ ಮಾಡುವ ಆಯ್ಕೆ ಬಳಸಿ." : capability.message}</p>}
               </div>
               <div className="transcript-box"><span className="transcript-label">{t("LATEST TRANSCRIPTION")}</span><p>{transcript || t("Your spoken words will appear here. No audio is recorded or stored.")}</p></div>
@@ -584,6 +557,7 @@ export default function App({ repository: initialRepository, localRepository, no
                   <span className="verified-tag">{t("✓ Identity confirmed")}</span>
                 </div>
                 <div className="review-grid">
+                  {(["category", "observations", "counselling", "services", "referral", "accompaniment"] as const).map(key => <ReviewField key={key} label={t(key)} value={t(session.draft[key] ?? "Not recorded")} />)}
                   <ReviewField label={t("Visit date")} value={asDate(session.draft.visitDate, language)} />
                   <ReviewField label={t("Blood pressure")} value={session.draft.bp ? `${session.draft.bp.systolic} / ${session.draft.bp.diastolic} mmHg` : t("Not recorded")} />
                   <ReviewField label={t("Blood glucose")} value={session.draft.glucose ? `${session.draft.glucose.value} mg/dL` : t("Not recorded")} />
@@ -593,14 +567,14 @@ export default function App({ repository: initialRepository, localRepository, no
                 </div>
                 <div className={`confirmation-status ${isReviewConfirmed ? "confirmation-done" : ""}`}>
                   <span aria-hidden="true">{isReviewConfirmed ? "✓" : "!"}</span>
-                  <div><strong>{isReviewConfirmed ? t("Summary confirmed") : t("Worker confirmation needed")}</strong><p>{isReviewConfirmed ? t("Your confirmed values are ready to save.") : t("Read the summary aloud, then confirm verbally or use the button below.")}</p></div>
+                  <div><strong>{isReviewConfirmed ? t("Summary confirmed") : t("Worker confirmation needed")}</strong><p>{isReviewConfirmed ? t("Your confirmed values are ready to save.") : (language === "kn-IN" ? "ವಿವರಗಳನ್ನು ಧ್ವನಿಯಲ್ಲಿ ದೃಢಪಡಿಸಿ, ನಂತರ ಪ್ರತ್ಯೇಕವಾಗಿ ಸಲ್ಲಿಸಿ." : "Confirm the details aloud, then give a separate submit command.")}</p></div>
                 </div>
               </div>
-              {error && pendingVisit && <button className="button button-outline retry-save" disabled={busy} onClick={() => void saveConfirmedVisit(pendingVisit)}>{busy ? t("Retrying save…") : t("Retry saving the same confirmed visit")}</button>}
+              {pendingVisit && <button className="button button-outline retry-save" disabled={busy} onClick={() => void saveConfirmedVisit(pendingVisit)}>{busy ? t("Retrying save…") : t("Retry saving the same confirmed visit")}</button>}
               <div className="workflow-actions">
-                <button className="text-button" disabled={busy} onClick={() => setScreen("capture")}>{t("Make a correction")}</button>
-                <button className={`button ${isListening ? "button-stop" : "button-outline"}`} type="button" onClick={listen} disabled={busy || (!capability.supported && !isListening)}>{isListening ? t("Stop listening") : t("Speak correction or confirmation")}</button>
-                <button className="button button-primary" disabled={busy} onClick={saveAfterReview}>{busy ? t("Saving securely…") : isReviewConfirmed ? t("Save visit") : t("Confirm details")}<span aria-hidden="true">→</span></button>
+                <button className="text-button" disabled={busy || Boolean(pendingVisit)} onClick={() => void applyTurn("change observations")}>{t("Make a correction")}</button>
+                <button className={`button ${isListening ? "button-stop" : "button-outline"}`} type="button" onClick={listen} disabled={busy || Boolean(pendingVisit)}>{isListening ? t("Stop listening") : t("Speak correction or confirmation")}</button>
+                <button className="button button-primary" disabled={busy || !isReviewConfirmed || Boolean(pendingVisit)} onClick={() => void applyTurn("Submit visit")}>{t("Save visit")}</button>
               </div>
               <p className="consent-note">{t("This fictional record is saved only after confirmation. No voice recording is retained.")}</p>
             </div>
@@ -615,6 +589,10 @@ export default function App({ repository: initialRepository, localRepository, no
                 <p>{savedVisit.patientId} · {patients.find(patient => patient.id === savedVisit.patientId)?.village}</p>
                 <div className="record-heading"><span className="avatar">{initials(patients.find((patient) => patient.id === savedVisit.patientId)?.nameEn ?? "V")}</span><div><span className="eyebrow">{t("PATIENT")}</span><strong>{patients.find((patient) => patient.id === savedVisit.patientId)?.nameEn ?? savedVisit.patientId}</strong></div><span className="verified-tag">{t("Saved")}</span></div>
                 <div className="success-measurements">
+                  {(["category", "observations", "counselling", "services", "referral", "accompaniment"] as const).map(key => <ReviewField key={key} label={t(key)} value={t(savedVisit[key] ?? "Not recorded")} />)}
+                  {savedVisit.correctionOf && <ReviewField label={t("Correction of")} value={savedVisit.correctionOf} />}
+                  <ReviewField label={t("Saved record ID")} value={savedVisit.id} />
+                  <ReviewField label={t("Saved at")} value={savedVisit.savedAt} />
                   {savedVisit.bp && <ReviewField label={t("Blood pressure")} value={`${savedVisit.bp.systolic} / ${savedVisit.bp.diastolic} mmHg`} />}
                   {savedVisit.glucose && <ReviewField label={t("Blood glucose")} value={`${savedVisit.glucose.value} mg/dL${savedVisit.glucoseContext ? ` · ${t(savedVisit.glucoseContext)}` : ""}`} />}
                   <ReviewField label={t("Visit date")} value={asDate(savedVisit.visitDate, language)} />
@@ -622,12 +600,13 @@ export default function App({ repository: initialRepository, localRepository, no
                   <ReviewField label={t("Visit notes (unstructured)")} value={savedVisit.visitNotes ?? t("None")} />
                 </div>
               </div>
-              <button className="button button-primary new-visit-button" onClick={beginVisit}>{t("Start another visit")} <span aria-hidden="true">→</span></button>
+              <button className="button button-primary new-visit-button" onClick={() => beginVisit()}>{t("Start another visit")} <span aria-hidden="true">→</span></button>
+              <button className="button button-outline" onClick={() => beginVisit(savedVisit.id)}>{t("Add linked correction")}</button>
             </div>
           )}
 
           {screen !== "welcome" && screen !== "success" && (
-            <ManualTurnForm language={language} value={typedTurn} onChange={setTypedTurn} onSubmit={submitTypedTurn} disabled={busy} />
+            <ManualTurnForm language={language} value={typedTurn} onChange={setTypedTurn} onSubmit={submitTypedTurn} disabled={busy || Boolean(pendingVisit)} />
           )}
           {speechNotice && <p className="inline-notice" role="status">{speechNotice}</p>}
           <div className="chat-workspace-footer">
@@ -646,7 +625,7 @@ export default function App({ repository: initialRepository, localRepository, no
                   <button className="recent-visit" key={visit.id} disabled={busy} onClick={() => void openSavedVisit(visit.id)}>
                     <span className="avatar">{initials(patient?.nameEn ?? "V")}</span>
                     <span className="recent-person"><strong>{patient?.nameEn ?? visit.patientId}</strong><small>{patient?.village ?? "Patient"} · {asDate(visit.visitDate, language)}</small></span>
-                    <span className="recent-result">{visit.bp ? `${visit.bp.systolic}/${visit.bp.diastolic}` : `${visit.glucose?.value} mg/dL`}</span>
+                    <span className="recent-result">{t(visit.category ?? "Visit")}</span>
                     <span className="chevron" aria-hidden="true">›</span>
                   </button>
                 );

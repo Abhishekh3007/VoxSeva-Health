@@ -1,6 +1,8 @@
 import patientSeed from "../../data/patients.json";
 import type { Patient, Visit, VisitRepository } from "../../shared/contracts";
 import { validateVisit } from "../../shared/validateVisit";
+import { normalizeName } from "../../shared/identity";
+import { parsePatientId } from "../../voice/parser";
 
 const DATABASE = "voxseva-demo";
 const STORE = "visits";
@@ -54,8 +56,22 @@ function transact<T>(
 }
 
 export function createLocalVisitRepository(factory: IDBFactory = indexedDB): VisitRepository {
+  const verifications = new Map<string, { patientId: string; submissionId: string }>();
   return {
     mode: "demo",
+    async checkAccess() {},
+    async resolvePatientId(raw) {
+      const id = parsePatientId(raw).id;
+      return patients.filter(p => p.id === id).length === 1;
+    },
+    async verifyPatient(raw, name, submissionId) {
+      const matches = patients.filter(p => p.id === parsePatientId(raw).id);
+      const patient = matches.length === 1 ? matches[0] : undefined;
+      if (!patient?.nameVariants?.some(v => normalizeName(v) === normalizeName(name))) return null;
+      const verificationId = crypto.randomUUID();
+      verifications.set(verificationId, { patientId: patient.id, submissionId });
+      return { patient: { ...patient }, verificationId };
+    },
 
     async listPatients() {
       return [...patients];
@@ -73,12 +89,19 @@ export function createLocalVisitRepository(factory: IDBFactory = indexedDB): Vis
     async saveVisit(input) {
       const visit = validateVisit(input);
       if (!patients.some((patient) => patient.id === visit.patientId)) throw new Error("Unknown patient");
+      const proof = verifications.get(visit.verificationId ?? "");
+      if (proof?.patientId !== visit.patientId || proof.submissionId !== visit.submissionId) throw new Error("Patient verification required");
+      if (visit.correctionOf) {
+        const original = await this.getVisit(visit.correctionOf);
+        if (!original || original.patientId !== visit.patientId) throw new Error("Correction must link to a visit for the same patient");
+      }
       const record: Visit = {
         ...visit,
         id: crypto.randomUUID(),
         savedAt: new Date().toISOString(),
       };
       let saved: Visit | undefined;
+      let conflict = false;
       await transact(
         factory,
         "readwrite",
@@ -87,6 +110,8 @@ export function createLocalVisitRepository(factory: IDBFactory = indexedDB): Vis
           existing.onsuccess = () => {
             if (existing.result) {
               saved = existing.result as Visit;
+              const { id: _id, savedAt: _savedAt, ...previous } = saved;
+              conflict = JSON.stringify(previous) !== JSON.stringify(visit);
             } else {
               store.add(record);
               saved = record;
@@ -95,6 +120,7 @@ export function createLocalVisitRepository(factory: IDBFactory = indexedDB): Vis
         },
         () => undefined,
       );
+      if (conflict) throw new Error("Submission ID already used with a different payload");
       if (!saved) throw new Error("Visit transaction completed without a saved record");
       return saved;
     },

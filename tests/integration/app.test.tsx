@@ -1,58 +1,39 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { IDBFactory } from "fake-indexeddb";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
 import { createDemoRepository } from "../../src/repository/demo";
-
-afterEach(cleanup);
-
-describe("application startup", () => {
-  it("keeps English available and updates the active conversation language", async () => {
-    render(<App repository={createDemoRepository(new IDBFactory())} notice="Demo mode" />);
-    fireEvent.change(screen.getByRole("combobox", { name: "ಭಾಷೆ" }), { target: { value: "en-IN" } });
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Begin visit/ }).hasAttribute("disabled")).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: /^Begin visit/ }));
-    expect(screen.getByText("Welcome! Say the registered patient's ID, for example P102.")).toBeTruthy();
-    expect(screen.getByLabelText("Manual correction or response")).toBeTruthy();
+import { connectedFixture } from "../support/connected";
+import { begin, type } from "../support/ui";
+afterEach(() => { cleanup(); window.localStorage.clear(); vi.restoreAllMocks(); });
+describe("startup and access recovery", () => {
+  it("retains the team's explicit local-demo fallback after a connected failure", async () => {
+    const c = connectedFixture(); c.revoke();
+    render(<App repository={c.repository()} localRepository={createDemoRepository(new IDBFactory())} supabaseClient={c.client} notice="Connected" />);
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button",{name:/^ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ/}).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button",{name:"ಸ್ಥಳೀಯ ಡೆಮೊ ಆಯ್ಕೆ ಮಾಡಿ"}));
+    await begin();
+    expect(screen.queryByText("Lakshmi")).toBeNull();
+    await type("P102"); expect(screen.queryByText("ಲಕ್ಷ್ಮಿ")).toBeNull();
+    await type("yes"); expect(screen.queryByRole("heading",{name:"ಈ ಭೇಟಿಯ ಬಗ್ಗೆ ಹೇಳಿ"})).toBeNull();
   });
-  it("shows the welcome workflow, local mode, and fictional patient matches", async () => {
-    render(<App repository={createDemoRepository(new IDBFactory())} notice="Demo mode" />);
-    expect((screen.getByRole("combobox", { name: "ಭಾಷೆ" }) as HTMLSelectElement).value).toBe("kn-IN");
-    expect(screen.getByRole("heading", { name: "ಹೊಸ ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ" })).toBeTruthy();
-    expect(screen.getAllByText("ಸ್ಥಳೀಯ ಡೆಮೊ").length).toBeGreaterThan(0);
-    await waitFor(() => expect(screen.getByRole("button", { name: /^ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ/ }).hasAttribute("disabled")).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: /^ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ/ }));
-    expect(await screen.findByText("Lakshmi")).toBeTruthy();
-    expect(screen.getByText("P102")).toBeTruthy();
+  it("retries access without changing mode and never loads the connected roster", async () => {
+    const c = connectedFixture(), r = c.repository();
+    const check = vi.spyOn(r,"checkAccess").mockRejectedValueOnce(new Error("Connection unavailable")).mockResolvedValue(undefined);
+    const roster = vi.spyOn(r,"listPatients");
+    render(<App repository={r} supabaseClient={c.client} notice="Connected" />);
+    fireEvent.click(await screen.findByRole("button",{name:"ಪ್ರವೇಶ ಮತ್ತು ಇತಿಹಾಸವನ್ನು ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ"}));
+    await waitFor(() => expect(screen.getByRole("button",{name:/^ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ/}).hasAttribute("disabled")).toBe(false));
+    expect(check.mock.calls.length).toBeGreaterThan(1); expect(roster).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
-
-  it("completes a manually entered visit and only shows success after IndexedDB saves it", async () => {
-    const repository = createDemoRepository(new IDBFactory());
-    const { unmount } = render(<App repository={repository} notice="Demo mode" />);
-    await waitFor(() => expect(screen.getByRole("button", { name: /^ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ/ }).hasAttribute("disabled")).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: /^ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ/ }));
-    const patient = await screen.findByRole("button", { name: /Lakshmi/ });
-    fireEvent.click(patient);
-    fireEvent.click(await screen.findByRole("button", { name: /Lakshmi/ }));
-
-    const send = (text: string) => {
-      const input = screen.getByLabelText("ಟೈಪ್ ಮೂಲಕ ಉತ್ತರ ಅಥವಾ ತಿದ್ದುಪಡಿ");
-      fireEvent.change(input, { target: { value: text } });
-      fireEvent.submit(input.closest("form")!);
-    };
-
-    send("BP 120 by 80, sugar 110, fasting, follow-up 2099-12-04");
-    send("Yes");
-    expect(screen.getByRole("heading", { name: "ಉಳಿಸುವ ಮೊದಲು ಪರಿಶೀಲಿಸಿ" })).toBeTruthy();
-    send("Yes");
-    send("ಭೇಟಿಯ ವಿವರಗಳನ್ನು ಉಳಿಸಿ");
-
-    expect(await screen.findByRole("heading", { name: "ಭೇಟಿಯ ವಿವರಗಳು ಉಳಿದಿವೆ" })).toBeTruthy();
-    expect(await repository.listVisits("P102")).toHaveLength(1);
-    unmount();
-
-    render(<App repository={repository} notice="Demo mode" />);
-    expect(await screen.findByText("1 ಉಳಿದಿವೆ")).toBeTruthy();
+  it("offers English with typed fallback but typed confirmation cannot unlock submission", async () => {
+    render(<App repository={createDemoRepository(new IDBFactory())} notice="Demo" />);
+    await begin("en-IN");
+    for (const text of ["P102","Lakshmi","household","None","skip","skip","skip","skip","skip","skip","skip","Confirm details"]) await type(text,"en-IN");
+    expect(screen.getByRole("button",{name:"Save visit"}).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(/Use the microphone to explicitly confirm/)).toBeTruthy();
   });
 });

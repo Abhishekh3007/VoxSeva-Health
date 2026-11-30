@@ -160,7 +160,7 @@ export function parsePatientId(raw: string): { id?: string; ambiguous: boolean }
   const text = normalizeTranscript(raw).replace(/[.!?,]+$/g, "").trim();
   const body = text.replace(/^(?:patient\s*(?:id)?|ರೋಗಿಯ\s*ಐಡಿ|ರೋಗಿ\s*ಐಡಿ)\s*[:：]?\s*/u, "")
     .replace(/^(?:ಪಿ|ಪೀ)\s*/u, "p ");
-  const match = /^p\s*(\d{3})$/i.exec(body);
-  if (match) return { id: "P" + match[1], ambiguous: false };
+  const match = /^p\s*(\d(?:\s*\d){2})$/i.exec(body);
+  if (match) return { id: "P" + match[1].replace(/\s/g, ""), ambiguous: false };
   return { ambiguous: /^(?:p(?:\s|\d|$)|ಪಿ|ಪೀ)|patient\s*id|ಐಡಿ/u.test(body) || /patient\s*id|ಐಡಿ/u.test(text) };
 }

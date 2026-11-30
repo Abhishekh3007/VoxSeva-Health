@@ -4,11 +4,11 @@ import type { Database } from "../../src/lib/supabase/client";
 import { createSupabaseVisitRepository } from "../../src/lib/data/supabaseRepository";
 import { normalizeName } from "../../src/shared/identity";
 // Real SDK; simulated transport. Separate PGlite tests execute the real SQL.
-const unusedRealtimeTransport: WebSocketLikeConstructor = class {
+const unusedRealtimeTransport = class {
   constructor() {
     throw new Error("Realtime is not used by this fixture");
   }
-};
+} as unknown as WebSocketLikeConstructor;
 
 export function connectedFixture() {
   const ownerId = "2f7b9b84-9d26-4213-a13a-9321d407a211";

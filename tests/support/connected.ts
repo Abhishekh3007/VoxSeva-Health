@@ -1,9 +1,15 @@
-import { createClient, type Session } from "@supabase/supabase-js";
+import { createClient, type Session, type WebSocketLikeConstructor } from "@supabase/supabase-js";
 import { vi } from "vitest";
 import type { Database } from "../../src/lib/supabase/client";
 import { createSupabaseVisitRepository } from "../../src/lib/data/supabaseRepository";
 import { normalizeName } from "../../src/shared/identity";
 // Real SDK; simulated transport. Separate PGlite tests execute the real SQL.
+const unusedRealtimeTransport: WebSocketLikeConstructor = class {
+  constructor() {
+    throw new Error("Realtime is not used by this fixture");
+  }
+};
+
 export function connectedFixture() {
   const ownerId = "2f7b9b84-9d26-4213-a13a-9321d407a211";
   const rows: Database["public"]["Tables"]["visits"]["Row"][] = [];
@@ -52,7 +58,9 @@ export function connectedFixture() {
     return json(new Headers(init?.headers).get("Accept")?.includes("object+json") ? matching[0] ?? null : matching);
   });
   const client = createClient<Database>("https://example.supabase.co", "test-publishable-key", {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: crypto.randomUUID() }, global: { fetch: fetchMock },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: crypto.randomUUID() },
+    global: { fetch: fetchMock },
+    realtime: { transport: unusedRealtimeTransport },
   });
   const session = { access_token: "worker-access-token", refresh_token: "test", token_type: "bearer", expires_in: 3600,
     user: { id: ownerId, aud: "authenticated", role: "authenticated", email: "worker@example.test", app_metadata: {}, user_metadata: {}, created_at: "2026-11-28T00:00:00Z", is_anonymous: false } } as Session;

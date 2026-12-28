@@ -58,12 +58,182 @@ export function normalizeTranscript(text: string): string {
   return result.join(" ").trim();
 }
 
-const NUMBER = "[+-]?\\d+(?:\\.\\d+)?";
+const NUMBER = /[+-]?\d+(?:\.\d+)?/.source;
+const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/;
 const correction = /\b(change|correct|replace|update|set)\b|ಬದಲಿಸಿ|ತಿದ್ದಿ|ಮಾಡು/;
-const contextPattern = /\b(fasting|random|after (?:food|meal|meals)|post[ -]?(?:meal|prandial))\b|ಖಾಲಿ ಹೊಟ್ಟೆ|ಊಟದ ನಂತರ|ಯಾದೃಚ್ಛಿಕ|ರ್ಯಾಂಡಮ್|ರ್ಯಾಂಡಂ/g;
+const contextPattern = /\b(fasting|random|after (?:food|meal|meals)|post[ -]?(?:meal|prandial))\b|ಖಾಲಿ ಹೊಟ್ಟೆ|ಊಟದ ನಂತರ|ಯಾದೃಚ್ಛಿಕ|ರ್ಯಾಂಡಮ್|ರ್ಯಾಂಡಂ/;
+const negation = /\b(?:do not|don['’]t|doesn['’]t|not|no|without)\b|(?:ಅಲ್ಲ|ಇಲ್ಲ)(?=\s|[,.;!?।]|$)/g;
+const correctionVeto = /\b(?:incorrect|wrong)\b|ಸರಿಯಲ್ಲ|ತಪ್ಪು/;
+const uncertainty = /\b(?:or|maybe|about|approximately|unsure|uncertain)\b|ಅಥವಾ/;
 
-function hasExtraNumber(text: string, end: number): boolean {
-  const tail = text.slice(end);
+// Only a complete, known symptom can exempt a negation. Keep field names and values out of this grammar.
+const symptoms = [
+  "fever|cough|cold|chills|headache|dizziness|dizzy|vertigo|giddiness|nausea|nauseous|vomiting|diarrhea",
+  "constipation|fatigue|tiredness|weakness|(?:(?:chest|back|body|abdominal|stomach|joint|leg) )?pain|body ache",
+  "sore throat|shortness of breath|breathlessness|breathing difficulty|difficulty breathing|palpitations",
+  "(?:leg )?swelling|(?:pedal )?edema|bleeding|rash|itching|numbness|tingling|(?:blurry|blurred) vision",
+  "vision changes|fainting|syncope|sweating|(?:night )?sweats|complaints|symptoms|side effects|allergies",
+  "malaise|discomfort|infection|unwell|sick",
+].join("|");
+const modifier = /(?:(?:new|other|known|active|recent|current|severe|mild|high|low|further|additional|significant|major|obvious)\s+)*/;
+const symptomPrefix = /(?:(?:patient|she|he|they)\s+(?:has|had|reports?|reported|denies)\s+)?(?:no|without|not having|not feeling|does not have|doesn['’]t have)\s+/;
+const symptomPhrase = String.raw`${modifier.source}(?:${symptoms})\b(?:\s+(?:today|now|currently|reported|noted|present)\b)?`;
+const kannadaSymptom = /(?:ಜ್ವರ|ಕೆಮ್ಮು|ಶೀತ|ತಲೆನೋವು|ತಲೆಸುತ್ತು|ವಾಂತಿ|ಭೇದಿ|ನೋವು|ಎದೆನೋವು|ಹೊಟ್ಟೆನೋವು|ಮೈಕೈ ನೋವು|ಸುಸ್ತು|ದೌರ್ಬಲ್ಯ|ಉಸಿರಾಟದ ತೊಂದರೆ|ಊತ|ರಕ್ತಸ್ರಾವ|ತುರಿಕೆ|ತೊಂದರೆ|ಲಕ್ಷಣ(?:ಗಳು)?)\s+(?:ಇಲ್ಲ|ಅಲ್ಲ)(?=\s|[,.;!?।]|$)/;
+const negatedSymptoms = new RegExp(
+  String.raw`\b${symptomPrefix.source}${symptomPhrase}(?:\s+(?:and|or)\s+(?:no\s+)?${symptomPhrase})*` +
+  String.raw`|(?<![\p{L}\p{M}])${kannadaSymptom.source}`,
+  "gu",
+);
+const negatedValue = String.raw`(?:(?:${negation.source})\s+)?`;
+const readingConnector = /(?:(?:is|was|to|of|at)\s*)?/;
+const pressureValue = new RegExp(
+  String.raw`^\s*${readingConnector.source}${negatedValue}(?<systolic>${NUMBER})\s*(?:/|by|over|ಮೇಲೆ|ಬೈ)\s*` +
+  String.raw`${negatedValue}(?<diastolic>${NUMBER})(?!\d|\.\d)`,
+);
+const mgPerDl = /mg\s*(?:\/|per)\s*dl\b/;
+const glucoseValue = new RegExp(
+  String.raw`^\s*${readingConnector.source}${negatedValue}(?<value>${NUMBER})(?!\d|\.\d)(?:\s*${mgPerDl.source})?`,
+);
+
+// Scan the whole utterance, including units before the field or after a context.
+const massOrMoles = /(?:(?:[kmcdnuµμp]|mc)?(?:g|mol|eq)|(?:kilo|deci|centi|milli|micro|nano|pico)?(?:grams?|moles?|molar))/;
+const volume = /(?:[kdcmunµμ]?l|(?:kilo|deci|centi|milli|micro)?lit(?:er|re)s?)/;
+const explicitUnit = new RegExp(
+  String.raw`%|(?<![a-zµμ'’])(?:${massOrMoles.source}(?:\s*(?:/|per)\s*[a-zµμ]+|${volume.source})?` +
+  String.raw`|[a-zµμ]+\s*(?:/|per)\s*${volume.source}|[munµμp]?m(?!\s*hg\b))\b`,
+  "g",
+);
+const allowedUnit = new RegExp(String.raw`^${mgPerDl.source}$`);
+
+function hasUnsupportedGlucoseUnit(text: string): boolean {
+  for (const [unit] of text.matchAll(explicitUnit)) {
+    if (!allowedUnit.test(unit)) return true;
+  }
+  return false;
+}
+
+const followUpExpression = String.raw`(?:(?:(?:next|this)\s+)?(?:${weekdayPattern})|today|tomorrow|ಇವತ್ತು|ಇಂದು|ನಾಳೆ|${ISO_DATE.source})(?=\s|[,.;!?।]|$)`;
+const followUpValue = new RegExp(String.raw`^\s*(?:(?:is|on|date|to|for|at)\s+)*${negatedValue}(?<value>${followUpExpression})`);
+const conflictingFollowUp = new RegExp(String.raw`(?:^|\s|[,.;!?।])${followUpExpression}|\d`);
+const dateLabel = /\b(?:visit )?date\s+(?:(?:is|was|on)\s+)?/;
+const contextIssue = "Was the sugar reading fasting, random, or after food?";
+
+const fieldPatterns = {
+  bp: /\bbp\b/.source,
+  glucose: /\bglucose\b/.source,
+  glucoseContext: contextPattern.source,
+  followUpDate: /\bfollowup(?:\s+date\b)?\b/.source,
+  visitDate: String.raw`(?:${dateLabel.source}${negatedValue})?${ISO_DATE.source}`,
+} satisfies Record<Field, string>;
+const fields = Object.keys(fieldPatterns) as Field[];
+const fieldPattern = new RegExp(fields.map(field => `(?<${field}>${fieldPatterns[field]})`).join("|"), "g");
+const valuePatterns: Partial<Record<Field, RegExp>> = { bp: pressureValue, glucose: glucoseValue, followUpDate: followUpValue };
+const alternatives: Partial<Record<Field, RegExp>> = {
+  bp: pressureValue,
+  glucose: new RegExp(String.raw`^${NUMBER}(?![\d.-])`),
+  followUpDate: new RegExp(String.raw`^${followUpExpression}`),
+  visitDate: new RegExp(String.raw`^${ISO_DATE.source}`),
+};
+
+interface FieldSpan {
+  field: Field;
+  keyword: string;
+  start: number;
+  end: number;
+  value?: RegExpExecArray | null;
+}
+
+function findClauses(text: string) {
+  let previousField: Field | undefined;
+  return Array.from(text.matchAll(/(?:[^,;!?.।]|\.(?!\s|$))+/g), clause => {
+    const spans: FieldSpan[] = [];
+    for (const match of clause[0].matchAll(fieldPattern)) {
+      const field = fields.find(name => match.groups?.[name] !== undefined)!;
+      const keyword = match[0];
+      // A bare ISO date after a follow-up label is its value or an alternative.
+      if (field === "visitDate" && /^\d/.test(keyword) && previousField === "followUpDate") continue;
+      spans.push({ field, keyword, start: match.index, end: match.index + keyword.length });
+      if (field !== "glucoseContext") previousField = field;
+    }
+    spans.forEach((span, index) => {
+      span.value = valuePatterns[span.field]?.exec(clause[0].slice(span.end, spans[index + 1]?.start));
+    });
+    return { start: clause.index, text: clause[0], spans };
+  });
+}
+
+function valueEnd(span: FieldSpan): number {
+  return span.end + (span.value?.[0].length ?? 0);
+}
+
+const recordingVerb = /(?:include|record|log|enter|save|use|submit|store|confirm|add|chart|set)/;
+const fieldModifiers = /(?:(?:the|today['’]s|new|current)\s+)*/;
+const command = new RegExp(String.raw`^(?:(?:ever\s+)?${recordingVerb.source}\s+)?${fieldModifiers.source}$`);
+const affirmative = new RegExp(String.raw`^(?:(?:and|but|then)\s+)?(?:please\s+)?${recordingVerb.source}\s+${fieldModifiers.source}$`);
+
+function negationScope(spans: FieldSpan[], marker: RegExpExecArray, clause: string): FieldSpan[] {
+  if (spans.length <= 1) return spans;
+  const end = marker.index + marker[0].length;
+  const nextIndex = spans.findIndex(span => span.start >= end);
+  const previous = spans[(nextIndex < 0 ? spans.length : nextIndex) - 1];
+  const postfix = marker[0] === "ಅಲ್ಲ" || marker[0] === "ಇಲ್ಲ";
+  if (previous) {
+    // A negated component of a value (including a labelled ISO date) stays local.
+    if (end <= valueEnd(previous)) return [previous];
+    const complete = previous.value || previous.field === "visitDate" || previous.field === "glucoseContext";
+    if (!complete) return spans;
+    const before = clause.slice(valueEnd(previous), marker.index).trim();
+    const after = clause.slice(end).trimStart();
+    if (!before && (postfix || !after || alternatives[previous.field]?.test(after))) return [previous];
+    if (before && !/^(?:and|but|then|please|and please)$/.test(before)) return spans;
+  }
+
+  // Only an unambiguous prefix can spare earlier readings. Unknown wording vetoes the clause.
+  if (postfix || nextIndex < 0) return spans;
+  const gap = clause.slice(end, spans[nextIndex].start).trimStart();
+  if (!command.test(gap)) return spans;
+  const targets = [spans[nextIndex]];
+  for (let i = nextIndex + 1; i < spans.length; i++) {
+    const between = clause.slice(valueEnd(spans[i - 1]), spans[i].start).trimStart();
+    if (affirmative.test(between)) break;
+    targets.push(spans[i]);
+  }
+  return targets;
+}
+
+function checkNegations(text: string, clauses: ReturnType<typeof findClauses>) {
+  // Equal-length masking keeps every offset aligned with the original normalized transcript.
+  const scrubbed = text.replace(negatedSymptoms, phrase => " ".repeat(phrase.length));
+  if (uncertainty.test(scrubbed)) return { negated: new Set(fields), numberText: text };
+  const negated = new Set<Field>();
+  let numberText = text;
+  for (const clause of clauses) {
+    const { start, spans } = clause;
+    const fragment = scrubbed.slice(start, start + clause.text.length);
+    const markers = [...fragment.matchAll(negation)];
+    const invalid = correctionVeto.test(fragment);
+    if (!markers.length && !invalid) continue;
+    if (!spans.length) return { negated: new Set(fields), numberText };
+
+    const targets = new Set<FieldSpan>(invalid ? spans : []);
+    for (const marker of markers) {
+      if (targets.size === spans.length) break;
+      for (const span of negationScope(spans, marker, fragment)) targets.add(span);
+    }
+    for (const span of targets) {
+      negated.add(span.field);
+      if (span.field === "visitDate") {
+        // A separately negated date is not an alternative to a nearby reading.
+        const end = start + span.end;
+        const date = ISO_DATE.exec(span.keyword)![0];
+        numberText = numberText.slice(0, end - date.length) + " ".repeat(date.length) + numberText.slice(end);
+      }
+    }
+  }
+  return { negated, numberText };
+}
+
+function hasExtraNumber(tail: string): boolean {
   const nextField = /\b(?:bp|glucose|followup)\b|\bon\s+\d{4}-\d{2}-\d{2}/.exec(tail);
   return /\d/.test(nextField ? tail.slice(0, nextField.index) : tail);
 }
@@ -86,60 +256,74 @@ export function parseUtterance(raw: string): ParsedUtterance {
   else if (/^(?:please )?(?:save(?: (?:the |this )?visit)?|confirm and save|ಭೇಟಿ ಉಳಿಸಿ|ಭೇಟಿಯ ವಿವರಗಳನ್ನು ಉಳಿಸಿ|ಉಳಿಸಿ)$/.test(clean)) parsed.intent = "save_visit";
   else if (/^(?:please )?(?:start|begin|new)(?: (?:a|new))? (?:patient )?visit$|^(?:ಭೇಟಿ ಪ್ರಾರಂಭಿಸಿ|ಹೊಸ ಭೇಟಿ)$/.test(clean)) parsed.intent = "start_visit";
 
-  const pressure = [...text.matchAll(/\bbp\b/g)];
+  const clauses = findClauses(text);
+  const spans = clauses.flatMap(clause => clause.spans.map(span => ({
+    ...span, start: clause.start + span.start, end: clause.start + span.end,
+  })));
+  const { negated, numberText } = checkNegations(text, clauses);
+  const reject = (field: Field) => {
+    parsed.issues[field] = field === "glucoseContext" ? contextIssue
+      : `Please repeat the intended ${field} without alternatives or negation.`;
+  };
+
+  const pressure = spans.filter(span => span.field === "bp");
   if (pressure.length) {
     mention("bp");
-    const match = new RegExp(`\\bbp\\s*(?:(?:is|was|to|of|at)\\s*)?(${NUMBER})\\s*(?:/|by|over|ಮೇಲೆ|ಬೈ)\\s*(${NUMBER})(?!\\d|\\.\\d)`).exec(text);
-    if (pressure.length !== 1 || !match || /\b(?:or|maybe|about|approximately)\b|ಅಥವಾ/.test(text)) {
+    const { end, value } = pressure[0];
+    const groups = value?.groups;
+    if (negated.has("bp")) reject("bp");
+    else if (pressure.length !== 1 || !value || !groups) {
       parsed.issues.bp = "Please repeat both blood pressure numbers, for example BP 120 by 80.";
     } else {
-      const systolic = Number(match[1]), diastolic = Number(match[2]);
+      const systolic = Number(groups.systolic), diastolic = Number(groups.diastolic);
+      const tail = numberText.slice(end + value[0].length);
       if (!Number.isInteger(systolic) || !Number.isInteger(diastolic) || systolic < 40 || systolic > 300 || diastolic < 20 || diastolic > 200 || systolic <= diastolic ||
-        hasExtraNumber(text, match.index + match[0].length) ||
-        /^\s*[,;]?\s*(?:\/|by|over|\d)/.test(text.slice(match.index + match[0].length))) {
+        hasExtraNumber(tail) || /^\s*[,;]?\s*(?:\/|by|over|\d)/.test(tail)) {
         parsed.issues.bp = "Blood pressure needs systolic 40–300 and diastolic 20–200, with systolic higher. Please repeat both whole numbers.";
       } else parsed.bp = { systolic, diastolic };
     }
   }
-  const sugars = [...text.matchAll(/\bglucose\b/g)];
+  const sugars = spans.filter(span => span.field === "glucose");
   if (sugars.length) {
     mention("glucose");
-    const match = new RegExp(`\\bglucose\\s*(?:(?:is|was|to|of|at)\\s*)?(${NUMBER})(?!\\d|\\.\\d)`).exec(text);
-    if (sugars.length !== 1 || !match || /\b(?:or|maybe|about|approximately)\b|ಅಥವಾ/.test(text) ||
-      /mmol|\bg\/l\b/.test(text) || (match && (hasExtraNumber(text, match.index + match[0].length) ||
-        /^\s*[,;]?\s*(?:\/|\d|point\b)/.test(text.slice(match.index + match[0].length))))) {
+    const { end, value } = sugars[0];
+    const tail = value ? numberText.slice(end + value[0].length) : "";
+    if (negated.has("glucose")) reject("glucose");
+    else if (sugars.length !== 1 || !value?.groups || hasUnsupportedGlucoseUnit(text) ||
+      hasExtraNumber(tail) || /^\s*[,;]?\s*(?:\/|\d|point\b)/.test(tail)) {
       parsed.issues.glucose = "Please repeat one blood glucose value in mg/dL, for example sugar 110 mg/dL.";
-    } else if (!Number.isFinite(Number(match[1])) || Number(match[1]) < 1 || Number(match[1]) > 2000) parsed.issues.glucose = "Please repeat blood glucose from 1 to 2000 mg/dL.";
-    else parsed.glucose = { value: Number(match[1]), unit: "mg/dL" };
+    } else {
+      const amount = Number(value.groups.value);
+      if (!Number.isFinite(amount) || amount < 1 || amount > 2000) parsed.issues.glucose = "Please repeat blood glucose from 1 to 2000 mg/dL.";
+      else parsed.glucose = { value: amount, unit: "mg/dL" };
+    }
   }
-  const contexts = [...text.matchAll(contextPattern)].map(m => m[0]);
+  const contexts = spans.filter(span => span.field === "glucoseContext");
   if (contexts.length) {
     mention("glucoseContext");
-    const choices = new Set(contexts.map(c => /fasting|ಖಾಲಿ/.test(c) ? "fasting" as const : /random|ಯಾದೃಚ್ಛಿಕ|ರ್ಯಾಂಡಮ್|ರ್ಯಾಂಡಂ/.test(c) ? "random" as const : "after-food" as const));
-    if (choices.size !== 1 || /\b(?:not|no)\b|ಅಲ್ಲ/.test(text)) parsed.issues.glucoseContext = "Was the sugar reading fasting, random, or after food?";
+    const choices = new Set(contexts.map(({ keyword }) => /fasting|ಖಾಲಿ/.test(keyword) ? "fasting" as const : /random|ಯಾದೃಚ್ಛಿಕ|ರ್ಯಾಂಡಮ್|ರ್ಯಾಂಡಂ/.test(keyword) ? "random" as const : "after-food" as const));
+    if (choices.size !== 1 || negated.has("glucoseContext")) parsed.issues.glucoseContext = contextIssue;
     else parsed.glucoseContext = [...choices][0];
   }
-  const follow = /\bfollowup\b/.exec(text);
-  if (follow) {
+  const followUps = spans.filter(span => span.field === "followUpDate");
+  if (followUps.length) {
     mention("followUpDate");
-    const remainder = text.slice(follow.index + follow[0].length).replace(/^\s*(?:is|on|date|to|for|at)\s+/, "").trim();
-    const expression = new RegExp(`^(?:(?:next|this)\\s+)?(?:${weekdayPattern})(?=\\s|[,.;!?]|$)|^today\\b|^tomorrow\\b|^(?:ಇವತ್ತು|ಇಂದು|ನಾಳೆ)(?=\\s|[,.;!?]|$)|^\\d{4}-\\d{2}-\\d{2}(?!\\d)`).exec(remainder);
-    const conflicting = new RegExp(`(?:${weekdayPattern})(?=\\s|[,.;!?]|$)|\\d{4}-\\d{2}-\\d{2}|followup|ಅಥವಾ|\\b(?:or|maybe)\\b|\\d`);
-    if (expression && !conflicting.test(remainder.slice(expression[0].length))) parsed.followUp = expression[0];
+    const { start, end, value } = followUps[0];
+    const nextField = spans.find(span => span.start > start && span.field !== "glucoseContext");
+    const tail = value ? text.slice(end + value[0].length, nextField?.start) : "";
+    if (negated.has("followUpDate")) reject("followUpDate");
+    else if (followUps.length === 1 && value?.groups && !conflictingFollowUp.test(tail)) parsed.followUp = value.groups.value;
     else parsed.issues.followUpDate = "What is the next follow-up date? Say YYYY-MM-DD or a weekday.";
   }
-  const visitPart = follow ? text.slice(0, follow.index) : text;
-  const dates = [...visitPart.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)];
+  const dates = spans.filter(span => span.field === "visitDate");
   if (dates.length) {
     mention("visitDate");
-    if (dates.length !== 1 || !validDate(dates[0][0])) parsed.issues.visitDate = "Please repeat the visit date as YYYY-MM-DD.";
-    else parsed.date = dates[0][0];
+    const date = ISO_DATE.exec(dates[0].keyword)![0];
+    if (negated.has("visitDate")) reject("visitDate");
+    else if (dates.length !== 1 || !validDate(date)) parsed.issues.visitDate = "Please repeat the visit date as YYYY-MM-DD.";
+    else parsed.date = date;
   }
   if (parsed.mentioned.length) {
-    if (/\b(?:not|don't|do not|no)\b|ಅಲ್ಲ/.test(text)) {
-      for (const field of parsed.mentioned) parsed.issues[field] = `Please repeat the intended ${field} without alternatives or negation.`;
-      delete parsed.bp; delete parsed.glucose; delete parsed.glucoseContext; delete parsed.date; delete parsed.followUp;
-    }
     parsed.intent = correction.test(text) ? "correct_value" : "record_visit";
     parsed.observations = raw.trim();
   } else if (/^(?:note|observation|observations|ಟಿಪ್ಪಣಿ|ಗಮನಿಸಿ)\s*[: ]\s*\S/.test(text)) {
